@@ -1,0 +1,13 @@
+# Alternative to `npm run db`, if you prefer Docker. Uses the same port.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: intelliquery
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:-admin_local_only}
+    ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - ./database:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

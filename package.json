@@ -1,0 +1,16 @@
+{
+  "name": "intelliquery",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "start": "node scripts/start.mjs",
+    "db": "node scripts/db.mjs",
+    "test": "node scripts/test.mjs"
+  },
+  "dependencies": {
+    "embedded-postgres": "^19.0.0-beta.20",
+    "pg": "^8.23.1"
+  }
+}

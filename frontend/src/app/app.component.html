@@ -1,0 +1,69 @@
+<header class="top">
+  <h1><svg viewBox="0 0 24 24" aria-hidden="true"><path class="l1" d="M3 6h10"/><path class="l2" d="M3 12h18"/><path class="l3" d="M3 18h7"/></svg>IntelliQuery</h1>
+  <label class="schema">Database <select id="schema"><option>Sample company (PostgreSQL)</option></select></label>
+  <nav aria-label="Query actions">
+    <button class="btn plain" (click)="reset()">Reset</button>
+    <button class="btn plain" (click)="ws.format()">Format</button>
+    <button class="btn" (click)="ws.open('query')">Explain query</button>
+    <button class="btn run" (click)="ws.run()" [disabled]="ws.running()" title="Ctrl + Enter">{{ ws.running() ? 'Running…' : 'Run' }}</button>
+    <button class="btn plain icon" (click)="toggleTheme()" [attr.aria-label]="dark() ? 'Use light colours' : 'Use dark colours'">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path class="half" d="M12 3.5a8.5 8.5 0 0 1 0 17z"/></svg></button>
+  </nav>
+</header>
+
+@if (ws.offline(); as text) {
+  <div class="offline" role="alert"><p>{{ text }}</p><button class="btn small" (click)="ws.start()">Try again</button></div>
+}
+
+<form class="goal" (ngSubmit)="ask(draft)">
+  <label for="goal">What do you want to find out?</label>
+  <div class="goal-row">
+    <input id="goal" name="goal" [(ngModel)]="draft" maxlength="500" autocomplete="off" placeholder="For example: employees in HR earning less than 40,000">
+    <button class="btn strong" type="submit">Suggest SQL</button>
+    @if (ws.goal()) { <button class="btn plain" type="button" (click)="ask('')">Clear</button> }
+  </div>
+  <div class="examples"><span class="quiet">Try</span>
+    @for (e of examples; track e) { <button type="button" [attr.aria-pressed]="ws.goal() === e" (click)="ask(e)">{{ e }}</button> }</div>
+  @if (ws.health()?.ai_available) {
+    <div class="ai"><label class="check"><input type="checkbox" name="consent" [(ngModel)]="consent"> Send this question and the table and column names to Anthropic’s Claude. No rows are sent.</label>
+      <button class="btn small" type="button" [disabled]="!consent || draft.trim().length < 2 || ws.aiBusy()" (click)="ws.draftWithAi(draft)">Draft with AI</button></div>
+  }
+</form>
+
+<main>
+  <section class="left" aria-label="SQL editor">
+    <app-sql-editor />
+    <div class="feedback" aria-live="polite">
+      @for (i of problems(); track $index) {
+        <p class="issue {{ i.severity }}"><b>{{ i.severity === 'error' ? 'Fix' : i.severity === 'warning' ? 'Check' : 'Note' }}{{ i.line ? ' line ' + i.line : '' }}</b>
+          <span>{{ i.message }} @if (i.hint) { <em>{{ i.hint }}</em> }</span></p>
+      } @empty {
+        @if (ws.analysis()?.detected?.length) { <p class="issue ok"><b>{{ ws.analyzing() ? 'Reading' : 'Ready' }}</b><span>{{ ws.analyzing() ? 'Checking your changes…' : 'The query is complete and fits the tables.' }}</span></p> }
+      }
+    </div>
+  </section>
+
+  <aside class="right" aria-label="Learning panel">
+    <div class="tabs" role="tablist">
+      @for (t of tabs; track t.key; let i = $index) {
+        <button role="tab" id="tab-{{ t.key }}" aria-controls="panel" [attr.aria-selected]="ws.tab() === t.key" [tabIndex]="ws.tab() === t.key ? 0 : -1"
+          (click)="ws.open(t.key)" (keydown)="moveTab($event, i)">{{ t.label }}@if (t.key === 'suggest' && ws.suggestions().length) { <span class="count">{{ ws.suggestions().length }}</span> }</button>
+      }
+    </div>
+    <div class="panel" id="panel" role="tabpanel" [attr.aria-labelledby]="'tab-' + ws.tab()">
+      @switch (ws.tab()) {
+        @case ('suggest') { <app-suggestions /> }
+        @case ('query') { <app-clause-explorer /> }
+        @case ('build') { <app-query-builder /> }
+        @case ('tables') { <app-schema-explorer /> }
+      }
+    </div>
+  </aside>
+</main>
+
+<div class="sizer" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize results" [attr.aria-valuenow]="height()" (pointerdown)="drag($event)" (keydown)="nudge($event)"></div>
+<section class="results" aria-label="Results"><app-results-panel /></section>
+
+@if (ws.notice(); as text) {
+  <div class="toast" role="status">{{ text }} @if (text.includes('now in your query')) { <button (click)="ws.undo(); ws.notice.set(null)">Undo</button> }</div>
+}
