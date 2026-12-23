@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AggregateName, ColumnInfo, QuerySpec } from '../models';
 import { SqlApi } from '../services/sql-api';
@@ -92,17 +92,17 @@ export class QueryBuilderComponent {
   protected built = signal<string | null>(null);
   protected problem = signal<string | null>(null);
 
-  protected column = 'employees.salary';
+  protected column = '';
   protected operator = '>';
   protected value = '';
   protected high = '';
   protected direction: 'ASC' | 'DESC' = 'DESC';
   protected fn: AggregateName = 'AVG';
-  protected groupBy = 'departments.department_name';
+  protected groupBy = '';
   protected useHaving = false;
   protected havingOp = '>';
   protected havingValue: number | null = null;
-  protected joinTable = 'departments';
+  protected joinTable = '';
   protected joinType = 'INNER';
   protected limit = 3;
   protected fresh = false;
@@ -115,6 +115,17 @@ export class QueryBuilderComponent {
     return real.length ? real : n;
   });
 
+  constructor() {
+    effect(() => { // sensible starting choices whenever another database is picked
+      const second = this.ws.tables()[1];
+      if (!second) return;
+      this.clear();
+      this.column = this.numbers()[0].key;
+      this.groupBy = `${second.name}.${second.columns.find((c) => c.kind === 'text')!.name}`;
+      this.joinTable = second.name;
+    });
+  }
+
   protected operators() {
     const ops = this.pick(this.column)?.column.kind === 'text' ? TEXT_OPS : NUMBER_OPS;
     if (!ops.some((o) => o[0] === this.operator)) this.operator = ops[0][0];
@@ -122,10 +133,12 @@ export class QueryBuilderComponent {
   }
   protected hint() {
     const text = this.pick(this.column)?.column.kind === 'text';
-    return this.operator === 'IN' ? (text ? 'IT, HR' : '1, 2') : text ? 'IT' : '40000';
+    return this.operator === 'IN' ? (text ? 'First, Second' : '1, 2') : text ? 'The exact text' : '1000';
   }
   protected clear() { this.built.set(null); this.problem.set(null); }
 
+  /** What a plain COUNT counts: the table that links to the others, such as employees or orders. */
+  private counted = () => this.ws.tables().find((t) => t.columns.some((c) => c.references))!.name;
   private pick = (key: string) => this.choices().find((c) => c.key === key);
   private ref(key: string) { const [table, column] = key.split('.'); return { table, column }; }
 
@@ -150,7 +163,7 @@ export class QueryBuilderComponent {
       case 'group': {
         const by = this.ref(this.groupBy);
         const target = this.numbers().some((c) => c.key === this.column) ? ref : this.ref(this.numbers()[0].key);
-        const aggregate = this.fn === 'COUNT' ? { function: this.fn, table: 'employees', column: null } : { function: this.fn, ...target };
+        const aggregate = this.fn === 'COUNT' ? { function: this.fn, table: this.counted(), column: null } : { function: this.fn, ...target };
         if (this.useHaving && this.havingValue === null) return 'Enter the number that groups are compared with.';
         return { aggregates: [aggregate], group_by: [by],
           having: this.useHaving ? [{ aggregate, operator: this.havingOp, value: this.havingValue! }] : [] };
@@ -164,7 +177,7 @@ export class QueryBuilderComponent {
     if (typeof spec === 'string') { this.problem.set(spec); return; }
     const base = this.fresh || !this.ws.query().trim() ? null : this.ws.query();
     if (!base && !spec.columns && !spec.aggregates) {
-      const table = this.mode() === 'join' || this.mode() === 'limit' ? 'employees' : this.ref(this.column).table;
+      const table = this.mode() === 'join' || this.mode() === 'limit' ? this.counted() : this.ref(this.column).table;
       spec = { from_table: table, ...spec };
     }
     this.busy.set(true);

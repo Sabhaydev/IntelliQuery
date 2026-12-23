@@ -17,7 +17,7 @@ import { SqlCodeComponent } from './sql-code.component';
       </dl>
       <h4>Syntax</h4>
       <app-sql-code [sql]="c.syntax" />
-      <h4>Example with the sample tables</h4>
+      <h4>Example from the Sample company</h4>
       <app-sql-code [sql]="c.example" />
       <h4>Common mistakes</h4>
       <ul>@for (m of c.mistakes; track m) { <li>{{ m }}</li> }</ul>

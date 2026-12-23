@@ -7,7 +7,7 @@ from sqlglot import exp
 
 from .analyzer import col_name, col_table, select_aliases, sources
 from .english import AGGREGATES, flatten
-from .models import AggregateSpec, ColumnRef, FilterSpec, HavingSpec, OrderSpec, QuerySpec
+from .models import AggregateSpec, ColumnRef, FilterSpec, HavingSpec, OrderSpec, QuerySpec, SubqueryFilter
 from .parser import DIALECT
 from .schema_meta import Schema
 
@@ -76,7 +76,7 @@ def format_sql(tree: exp.Expression) -> str:
 def aggregate_alias(a: AggregateSpec) -> str:
     if a.function == "COUNT":
         base = a.column if a.distinct and a.column else a.table
-        base = base.removesuffix("_name").rstrip("s") if base.endswith("s") or a.distinct else base
+        base = base.removesuffix("_name").removesuffix("_id").rstrip("s") if base.endswith("s") or a.distinct else base
         return f"{base}_count"
     return f"{_AGG_WORD[a.function]}_{a.column}"
 
@@ -135,6 +135,8 @@ class Query:
             if table:
                 if table in renamed:
                     col.set("table", exp.to_identifier(renamed[table]))
+                continue
+            if col.find_ancestor(exp.Subquery):  # it belongs to the subquery's own table
                 continue
             name = col_name(col)
             if name in aliases and (col.find_ancestor(exp.Order) or col.find_ancestor(exp.Group)):
@@ -210,10 +212,46 @@ class Query:
             return exp.convert(int(n) if n == int(n) else n)
         return exp.Literal.string(str(value))
 
+    def _subquery(self, f: SubqueryFilter) -> exp.Subquery:
+        inner = Query(self.schema)
+        inner.start_from(f.table)
+        conds, alias = [], None
+        if f.same:
+            key = f.same
+            # the row already holds department_id, so the subquery needs no join
+            link = next((c.name for c in self.schema.tables[f.table].columns
+                         if c.references and c.references.table == key.table), None)
+            if link:
+                key = ColumnRef(table=f.table, column=link)
+            self.ensure_table(key.table)
+            self._qualify()
+            inner.ensure_table(key.table)
+            inner._qualify()
+            for t in inner.tree.find_all(exp.TableAlias):  # e2 inside, e outside
+                t.set("this", exp.to_identifier(f"{t.name}2"))
+            for c in inner.tree.find_all(exp.Column):
+                c.set("table", exp.to_identifier(f"{c.table}2"))
+            alias = inner.alias_of(f.table)
+            conds.append(exp.EQ(this=exp.column(key.column, table=inner.alias_of(key.table)),
+                                expression=exp.column(key.column, table=self.alias_of(key.table))))
+        if f.where:
+            conds.append(inner.condition(f.where))
+        figure = exp.column(f.column, table=alias)
+        inner.tree.set("expressions", [_AGG[f.aggregate](this=figure) if f.aggregate else figure])
+        if conds:
+            inner.tree.set("where", exp.Where(this=exp.and_(*conds)))
+        return exp.Subquery(this=inner.tree)
+
     def condition(self, f: FilterSpec) -> exp.Expression:
         self._need(f.table, f.column)
         if f.column == "*":
             raise BuildError("Choose a single column to filter on.")
+        if isinstance(f, SubqueryFilter):
+            inner = self._subquery(f)  # first, because it can give the tables short names
+            c = self.col(f)
+            if f.same:
+                c.set("table", exp.to_identifier(self.alias_of(f.table)))
+            return _COMPARE[f.operator](this=c, expression=inner)
         c = self.col(f)
         info = self.schema.column(f.table, f.column)
         if f.operator in _COMPARE:
@@ -256,8 +294,9 @@ class Query:
         kept = flatten(where.this, exp.And) if where else []
         for n in nodes:
             # a new value for the same column and operator replaces the old one
-            kept = [k for k in kept if not (type(k) is type(n) and not isinstance(n, (exp.Or, exp.Not))
-                                            and k.this == n.this)]
+            kept = [k for k in kept if k != n and not (
+                type(k) is type(n) and not isinstance(n, (exp.Or, exp.Not)) and k.this == n.this
+                and not k.find(exp.Subquery) and not n.find(exp.Subquery))]
             kept.append(n)
         root = None
         for k in kept:

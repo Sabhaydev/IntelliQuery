@@ -3,13 +3,14 @@ import { FormsModule } from '@angular/forms';
 import { ClauseExplorerComponent, SuggestionsComponent } from './components/clause-explorer.component';
 import { QueryBuilderComponent } from './components/query-builder.component';
 import { ResultsPanelComponent } from './components/results-panel.component';
+import { PracticeComponent } from './components/practice.component';
 import { SchemaExplorerComponent } from './components/schema-explorer.component';
 import { SqlEditorComponent } from './components/sql-editor.component';
 import { Tab, Workspace } from './services/workspace';
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, SqlEditorComponent, SuggestionsComponent, ClauseExplorerComponent, QueryBuilderComponent, SchemaExplorerComponent, ResultsPanelComponent],
+  imports: [FormsModule, SqlEditorComponent, SuggestionsComponent, ClauseExplorerComponent, QueryBuilderComponent, PracticeComponent, SchemaExplorerComponent, ResultsPanelComponent],
   templateUrl: './app.component.html',
   host: { '[style.--results.px]': 'height()' },
 })
@@ -19,13 +20,9 @@ export class AppComponent {
   protected consent = false;
   protected height = signal(270);
   protected dark = signal(document.documentElement.dataset['theme'] === 'dark');
-  protected examples = [
-    'Show IT department employees', 'Employees earning more than 40,000, highest salary first',
-    'Average salary for each department', 'Employees without a department',
-  ];
   protected tabs: { key: Tab; label: string }[] = [
     { key: 'suggest', label: 'Suggestions' }, { key: 'query', label: 'Your query' },
-    { key: 'build', label: 'Build' }, { key: 'tables', label: 'Tables' },
+    { key: 'build', label: 'Build' }, { key: 'practice', label: 'Practice' }, { key: 'tables', label: 'Tables' },
   ];
   protected problems = computed(() => [...this.ws.errors(), ...(this.ws.analysis()?.warnings ?? [])]);
 
@@ -37,6 +34,7 @@ export class AppComponent {
   }
 
   protected ask(goal: string) { this.draft = goal; this.ws.setGoal(goal); }
+  protected switchTo(key: string) { this.draft = ''; this.ws.switchTo(key); }
   protected reset() { this.draft = ''; this.ws.reset(); }
 
   protected toggleTheme() {

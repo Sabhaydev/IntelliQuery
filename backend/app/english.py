@@ -45,7 +45,34 @@ def number(value) -> str:
     return f"{int(n):,}" if n == int(n) else f"{n:,}"
 
 
+def simple_subquery(node: exp.Expression) -> bool:
+    """A comparison with one figure, such as salary > (SELECT AVG(salary) FROM employees)."""
+    inner = node.this
+    return (type(node.parent) in COMPARE and node is node.parent.expression and isinstance(inner, exp.Select)
+            and len(inner.expressions) == 1 and isinstance(inner.expressions[0], (exp.Column, *AGGREGATES))
+            and not any(inner.args.get(k) for k in ("group", "having", "order", "limit", "offset", "distinct"))
+            and len(list(inner.find_all(exp.Select))) == 1)
+
+
+def _figure(select: exp.Select) -> str:
+    """The result of a simple subquery: 'the average salary', 'the salary of Priya'."""
+    text, where = f"the {thing(select.expressions[0])}", select.args.get("where")
+    for i, c in enumerate(flatten(where.this, exp.And) if where else []):
+        both = isinstance(c, exp.EQ) and isinstance(c.this, exp.Column)
+        if both and isinstance(c.expression, exp.Column) and c.this.name == c.expression.name:
+            part = f"among rows with the same {human(c.this.name)}"
+        elif both and i == 0 and isinstance(c.expression, exp.Literal) and c.this.name.endswith("_name") \
+                and not select.find(*AGGREGATES):
+            part = f"of {value(c.expression)}"
+        else:
+            part = f"where {condition(c)}"
+        text += f"{' and' if i else ''} {part}"
+    return text
+
+
 def value(node: exp.Expression) -> str:
+    if isinstance(node, exp.Subquery) and simple_subquery(node):
+        return _figure(node.this)
     if isinstance(node, exp.Literal):
         return node.this if node.is_string else number(node.this)
     if isinstance(node, exp.Neg):
@@ -132,7 +159,7 @@ def condition(node: exp.Expression, negated: bool = False) -> str:
 def people_phrase(node: exp.Expression) -> str:
     """The same condition phrased to follow a noun: 'employees earning more than 40,000'."""
     if type(node) in COMPARE and isinstance(node.this, exp.Column):
-        if node.this.name == "salary" and isinstance(node.expression, exp.Literal):
+        if node.this.name == "salary" and isinstance(node.expression, (exp.Literal, exp.Subquery)):
             return f"{_EARNING[type(node)]} {value(node.expression)}"
         if node.this.name == "department_name" and isinstance(node.expression, exp.Literal):
             if isinstance(node, exp.EQ):

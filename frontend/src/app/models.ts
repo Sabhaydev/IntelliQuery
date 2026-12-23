@@ -41,6 +41,9 @@ export interface ColumnInfo {
   name: string; type: string; kind: 'number' | 'text' | 'other'; nullable: boolean; primary_key: boolean; references: ColumnRef | null;
 }
 export interface TableInfo { name: string; columns: ColumnInfo[]; }
+export interface Dataset { key: string; title: string; note: string; starter: string; placeholder: string; examples: string[]; }
+export interface Challenge { id: string; title: string; practises: string; task: string; hints: string[]; ordered: boolean; }
+export interface Verdict { passed: boolean; message: string; result: Result; }
 export interface Health { status: 'ok' | 'database_unavailable'; ai_available: boolean; ai_model: string | null; }
 
 export type AggregateName = 'COUNT' | 'SUM' | 'AVG' | 'MIN' | 'MAX';

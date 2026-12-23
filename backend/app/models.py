@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 warnings.filterwarnings("ignore", message='Field name "construct"')
 
 Dialect = Literal["postgres"]
+DatasetKey = Literal["sample", "shop"]
 AggregateName = Literal["COUNT", "SUM", "AVG", "MIN", "MAX"]
 Operator = Literal[
     "=", "!=", ">", ">=", "<", "<=", "IN", "NOT IN", "BETWEEN",
@@ -53,6 +54,13 @@ class FilterSpec(ColumnRef):
         return self
 
 
+class SubqueryFilter(FilterSpec):
+    """Compares with a figure the database works out first. `value` describes that figure in words."""
+    aggregate: Literal["AVG", "MIN", "MAX"] | None = None  # None means the column itself, for one named row
+    where: FilterSpec | None = None
+    same: ColumnRef | None = None  # work the figure out within the row's own group
+
+
 class HavingSpec(BaseModel):
     aggregate: AggregateSpec
     operator: Literal["=", "!=", ">", ">=", "<", "<="]
@@ -92,22 +100,30 @@ class QuerySpec(BaseModel):
 
 
 # ---------- requests
-class QueryRequest(BaseModel):
-    query: str = Field("", max_length=5000)
-    dialect: Dialect = "postgres"
-    schema_name: Literal["sample"] = Field("sample", alias="schema")
-    user_goal: str | None = Field(None, max_length=500)
+class DatasetRequest(BaseModel):
+    schema_name: DatasetKey = Field("sample", alias="schema")
 
     model_config = {"populate_by_name": True}
 
 
-class BuildRequest(BaseModel):
+class QueryRequest(DatasetRequest):
+    query: str = Field("", max_length=5000)
+    dialect: Dialect = "postgres"
+    user_goal: str | None = Field(None, max_length=500)
+
+
+class CheckRequest(BaseModel):
+    challenge: str = Field(max_length=20)
+    query: str = Field("", max_length=5000)
+
+
+class BuildRequest(DatasetRequest):
     spec: QuerySpec
     base_query: str | None = Field(None, max_length=5000)
     dialect: Dialect = "postgres"
 
 
-class GenerateRequest(BaseModel):
+class GenerateRequest(DatasetRequest):
     goal: str = Field(min_length=2, max_length=500)
     dialect: Dialect = "postgres"
     use_ai: bool = False

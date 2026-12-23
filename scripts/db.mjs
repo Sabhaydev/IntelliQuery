@@ -37,9 +37,9 @@ await admin.end();
 
 const db = pg.getPgClient('intelliquery', '127.0.0.1');
 await db.connect();
-const ready = await db.query("SELECT to_regclass('public.job_roles') AS t");
+const ready = await db.query("SELECT to_regclass('shop.orders') AS t");
 if (!ready.rows[0].t || process.argv.includes('--reset')) {
-  for (const f of ['01_schema.sql', '02_seed.sql', '03_readonly_role.sql']) {
+  for (const f of ['01_schema.sql', '02_seed.sql', '03_readonly_role.sql', '04_shop.sql']) {
     await db.query(readFileSync(join(root, 'database', f), 'utf8'));
     console.log(`applied ${f}`);
   }

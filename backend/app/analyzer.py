@@ -54,6 +54,13 @@ def advanced_features(tree: exp.Expression) -> list[str]:
     return out
 
 
+def only_simple_subqueries(tree: exp.Expression) -> bool:
+    found = list(tree.find_all(exp.Subquery))
+    return (isinstance(tree, exp.Select) and set(advanced_features(tree)) <= {"subquery", "CASE"}
+            and all(english.simple_subquery(s) for s in found)
+            and len(list(tree.find_all(exp.Select))) == len(found) + 1)
+
+
 def join_kind(join: exp.Join) -> str:
     side, kind = (join.args.get("side") or "").upper(), (join.args.get("kind") or "").upper()
     if kind == "CROSS" or not (join.args.get("on") or join.args.get("using")):
@@ -158,10 +165,10 @@ def check(p: Parsed, schema: Schema) -> list[Issue]:
         for col in tree.find_all(exp.Column):
             if not isinstance(col.this, exp.Star):
                 add("missing_from", f"“{col.name}” needs a table to come from.",
-                    "Add FROM with a table name, for example FROM employees.", col.this)
+                    f"Add FROM with a table name, for example FROM {schema.main}.", col.this)
                 break
         if tree.find(exp.Star) and not out:
-            add("missing_from", "SELECT * needs a table to read from.", "Add FROM employees.")
+            add("missing_from", "SELECT * needs a table to read from.", f"Add FROM {schema.main}.")
         return out
 
     def owner(col: exp.Column) -> str | None:
@@ -358,11 +365,28 @@ def _check_conditions(add, tree, owner, schema: Schema):
                     left.this, "warning")
 
 
+def _local(i: Issue, sql: str, schema: Schema) -> Issue:
+    """The parser knows no tables, so its examples are about the company. Reword them for the database in use."""
+    def reword(text: str | None) -> str | None:
+        head, example, tail = (text or "").partition("or example")
+        for company, here in schema.dataset.hint_words:
+            tail = tail.replace(company, here)
+        return head + example + tail if text else text
+
+    hint = reword(i.hint)
+    if schema.dataset.hint_words and i.code == "incomplete_condition" and "LIKE" not in (hint or ""):
+        left = sql[:i.start].split()[-1].split(".")[-1].lower()
+        values = next((v for (_, c), v in schema.values.items() if c == left), None)
+        if values:  # a text column: suggest a value it really holds
+            hint = f"For example: {left} {sql[i.start:i.end]} '{values[0]}'"
+    return i.model_copy(update={"message": reword(i.message), "hint": hint})
+
+
 def analyze(p: Parsed, schema: Schema) -> AnalyzeResponse:
     found = constructs(p)
     res = AnalyzeResponse(
         success=not p.errors, constructs=found,
-        detected=list(dict.fromkeys(c.name for c in found)), errors=list(p.errors))
+        detected=list(dict.fromkeys(c.name for c in found)), errors=[_local(i, p.sql, schema) for i in p.errors])
     tree = p.tree
     if tree is None:
         return res
@@ -392,6 +416,8 @@ def analyze(p: Parsed, schema: Schema) -> AnalyzeResponse:
         what = english.join_words(res.unsupported)
         res.warnings.append(issue(
             p.sql, "not_explained_yet",
+            "IntelliQuery can summarise this query, but cannot explain its subquery clause by clause yet."
+            if res.unsupported == ["subquery"] and only_simple_subqueries(tree) else
             f"This query uses {what}, which IntelliQuery cannot explain or make suggestions for yet.",
             "You can still run it if it only reads the sample tables.", severity="info"))
     res.success = not res.errors

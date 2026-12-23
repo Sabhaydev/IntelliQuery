@@ -2,7 +2,7 @@
 from sqlglot import exp
 
 from . import english as en
-from .analyzer import advanced_features, constructs, ident, join_kind, sources
+from .analyzer import advanced_features, constructs, ident, join_kind, only_simple_subqueries, sources
 from .catalogue import get_card
 from .models import Construct, ExplainedClause
 from .parser import Parsed
@@ -62,7 +62,7 @@ def _join_text(j: exp.Join, first: str) -> str:
 
 def summary(tree: exp.Expression) -> str:
     extra = advanced_features(tree)
-    if not isinstance(tree, exp.Select) or any(f != "CASE" for f in extra):
+    if not isinstance(tree, exp.Select) or any(f != "CASE" for f in extra) and not only_simple_subqueries(tree):
         return (f"This query uses {en.join_words(extra) or 'syntax'} that IntelliQuery cannot explain "
                 "reliably yet, so there is no summary for it.")
     src = list(sources(tree).values())
