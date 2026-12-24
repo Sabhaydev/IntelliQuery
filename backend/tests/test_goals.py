@@ -28,6 +28,34 @@ IT_QUERY = ("SELECT e.employee_name\nFROM employees e\nJOIN departments d ON e.d
     ("average salary of employees earning more than 35k in each department", [["Finance", 40000], ["HR", 38000], ["IT", 50000]]),
     ("salry of employes in finance", [["Karan", 35000], ["Neha", 40000]]),
     ("which department has the highest average salary", [["IT", 50000]]),
+    ("salary not above 40k", [["Karan", 35000], ["Neha", 40000], ["Priya", 35000], ["Sara", 38000], ["Vikram", 30000]]),
+    ("employees who don't earn more than 35k", [["Karan", 35000], ["Priya", 35000], ["Vikram", 30000]]),
+    ("people whose salary isn't below 45000", [["Amit", 55000], ["Rahul", 45000]]),
+    ("salary less than or equal to 35000", [["Karan", 35000], ["Priya", 35000], ["Vikram", 30000]]),
+    ("salary greater than or equal to 45000", [["Amit", 55000], ["Rahul", 45000]]),
+    ("employees not in IT earning more than 38k", [["Neha", 40000]]),
+    ("departments with more than one employee", [["Finance", 2], ["HR", 2], ["IT", 2]]),
+    ("departments with two employees", [["Finance", 2], ["HR", 2], ["IT", 2]]),
+    ("departments with fewer than two employees", [["Marketing", 0]]),
+    ("show me the three lowest salaries", [["Karan", 35000], ["Priya", 35000], ["Vikram", 30000]]),
+    ("employees in IT or HR earning 45000 or more", [["Amit", 55000], ["Rahul", 45000]]),
+    ("highest paid person in each department", [["Amit", "IT", 55000], ["Neha", "Finance", 40000], ["Sara", "HR", 38000]]),
+    ("lowest paid employee per department", [["Karan", "Finance", 35000], ["Priya", "HR", 35000], ["Rahul", "IT", 45000]]),
+    ("highest paid person in each department except IT", [["Neha", "Finance", 40000], ["Sara", "HR", 38000]]),
+    ("highest paid person in each role", [["Amit", "Senior Developer", 55000], ["Neha", "Analyst", 40000],
+                                          ["Rahul", "Developer", 45000], ["Sara", "HR Executive", 38000]]),
+    ("employees earning more than the average salary", [["Amit", 55000], ["Neha", 40000], ["Rahul", 45000]]),
+    ("people paid less than average", [["Karan", 35000], ["Priya", 35000], ["Sara", 38000], ["Vikram", 30000]]),
+    ("employees earning above their department average", [["Amit", 55000], ["Neha", 40000], ["Sara", 38000]]),
+    ("how many people earn more than the average salary", [[3]]),
+    ("employees who earn more than Priya", [["Amit", 55000], ["Neha", 40000], ["Rahul", 45000], ["Sara", 38000]]),
+    ("employees earning more than Priya but less than Amit", [["Neha", 40000], ["Rahul", 45000], ["Sara", 38000]]),
+    ("employees in IT earning more than Priya", [["Amit", 55000], ["Rahul", 45000]]),
+    ("people who don't earn more than Sara", [["Karan", 35000], ["Priya", 35000], ["Vikram", 30000]]),
+    ("employees with the same salary as Priya", [["Karan", 35000]]),
+    ("names not starting with R", [["Amit"], ["Karan"], ["Neha"], ["Priya"], ["Sara"], ["Vikram"]]),
+    ("employees except those in IT", [["Karan"], ["Neha"], ["Priya"], ["Sara"]]),
+    ("highest salary in each department", [["Finance", 40000], ["HR", 38000], ["IT", 55000]]),
 ])
 def test_goal_to_sql_returns_the_right_rows(post, rows, goal, expected):
     r = post("generate", goal=goal)
@@ -49,6 +77,17 @@ def test_pdf_scenarios_word_for_word(post):
     ("show employee email and phone", "email"),
     ("employees in the sales department", "sales"),
     ("hello", "could not"),
+    ("top 2 highest paid employees per department", "each group"),
+    ("second highest salary in each department", "each group"),
+    ("highest paid developer in each department", "other conditions"),
+    ("employees earning more than Priya and Amit", "one person"),
+    ("employees earning more than the average salary in HR", "which average"),
+    ("departments with above average salary", "whole groups"),
+    ("employees earning twice as much as Priya", "twice"),
+    ("employees earning more than people in HR", "than"),
+    ("salary not between 35000 and 45000", "not"),
+    ("employees with salary over 40k or in HR", "“or”"),
+    ("employees earning under 35k or over 50k", "“or”"),
 ])
 def test_asks_instead_of_inventing(post, goal, word):
     r = post("generate", goal=goal)
@@ -84,17 +123,39 @@ def test_goal_already_met(post):
     assert not [s for s in r["suggestions"] if s["category"] == "relevant"]
 
 
+@pytest.mark.parametrize("goal", ["highest paid person in each department", "employees earning more than the average salary",
+                                  "employees who earn more than Priya"])
+def test_goal_is_met_after_using_the_subquery_suggestion(post, goal):
+    s = post("suggest", query="SELECT employee_name FROM employees", user_goal=goal)["suggestions"][0]
+    again = post("analyze", query=s["revised_query"], user_goal=goal)
+    assert again["goal"]["status"] == "satisfied"
+    assert not [x for x in again["suggestions"] if x["category"] == "relevant"]
+
+
 def test_multi_part_goal_offers_everything_and_each_part(post, rows):
     r = post("suggest", query="SELECT employee_name FROM employees", user_goal="employees earning more than 40k in IT, highest salary first")
     assert [s["construct"] for s in r["suggestions"]] == ["JOIN + WHERE + ORDER BY", "WHERE", "JOIN + WHERE", "ORDER BY"]
     assert rows(r["suggestions"][0]["revised_query"]) == [["Amit"], ["Rahul"]]
 
 
+@pytest.mark.parametrize("goal,expected", [
+    ("employees and their department earning more than the average", [["Amit", "IT"], ["Neha", "Finance"], ["Rahul", "IT"]]),
+    ("employees and their department earning above their department average", [["Amit", "IT"], ["Neha", "Finance"], ["Sara", "HR"]]),
+    ("highest paid person in each department", [["Amit", "IT"], ["Neha", "Finance"], ["Sara", "HR"]]),
+])
+def test_subquery_added_to_an_existing_query(post, rows, goal, expected):
+    s = post("suggest", query="SELECT employee_name FROM employees", user_goal=goal)["suggestions"][0]
+    assert sorted(r[:2] for r in rows(s["revised_query"])) == expected
+    assert "cannot explain" not in s["expected_effect"]
+
+
 QUERIES = ["", "SELECT employee_name FROM employees", "SELECT * FROM employees e WHERE e.salary > 30000",
            "SELECT department_name FROM departments", "SELECT role_name FROM job_roles ORDER BY role_name",
            "SELECT department_id, COUNT(*) FROM employees GROUP BY department_id"]
 GOALS = [None, "people in HR", "average salary per department above 38000", "top 2 highest paid employees",
-         "employee names with their roles", "departments with no employees", "list unique roles", "names containing a"]
+         "employee names with their roles", "departments with no employees", "list unique roles", "names containing a",
+         "highest paid person in each department", "highest paid person in each role", "people in IT earning more than Priya",
+         "employees and their department earning above their department average"]
 
 
 @pytest.mark.parametrize("goal", GOALS)

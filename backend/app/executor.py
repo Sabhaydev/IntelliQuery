@@ -57,8 +57,8 @@ def execute(sql: str, schema: Schema) -> ExecuteResponse:
     try:
         with get_engine().connect() as conn:
             conn.execute(text("SET TRANSACTION READ ONLY"))
-            conn.execute(text("SELECT set_config('statement_timeout', :ms, true)"),
-                         {"ms": str(settings.statement_timeout_ms)})
+            conn.execute(text("SELECT set_config('statement_timeout', :ms, true), set_config('search_path', :home, true)"),
+                         {"ms": str(settings.statement_timeout_ms), "home": schema.dataset.pg_schema})
             # no_parameters: a % in LIKE must not be treated as a placeholder.
             # stream_results: only the rows we keep ever leave the database.
             result = conn.execution_options(no_parameters=True, stream_results=True).exec_driver_sql(statement)

@@ -4,8 +4,8 @@ import { Workspace } from '../services/workspace';
 @Component({
   selector: 'app-schema-explorer',
   template: `
-    <h2 class="group-title">Sample company database</h2>
-    <p class="quiet group-note">Three small tables. A link shows which columns connect them.</p>
+    <h2 class="group-title">{{ ws.dataset()?.title }}</h2>
+    <p class="quiet group-note">{{ ws.dataset()?.note }}</p>
     @for (t of ws.tables(); track t.name) {
       <section class="table-card">
         <header><h3>{{ t.name }}</h3>

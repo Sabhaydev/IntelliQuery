@@ -1,15 +1,21 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom, Observable, timeout } from 'rxjs';
-import { Analysis, ClauseCard, Draft, Explanation, Health, QuerySpec, Result, SqlReply, TableInfo } from '../models';
+import { Analysis, Challenge, ClauseCard, Dataset, Draft, Explanation, Health, QuerySpec, Result, SqlReply, TableInfo, Verdict } from '../models';
 
 /** Typed calls to the FastAPI backend. Failures become an Error with a readable message. */
 @Injectable({ providedIn: 'root' })
 export class SqlApi {
   private http = inject(HttpClient);
+  /** Which sample database every call is about. */
+  schema = 'sample';
 
   health = () => this.run(this.http.get<Health>('/api/health'));
-  tables = () => this.run(this.http.get<TableInfo[]>('/api/schema/tables'));
+  datasets = () => this.run(this.http.get<Dataset[]>('/api/datasets'));
+  tables = () => this.run(this.http.get<TableInfo[]>('/api/schema/tables', { params: { schema: this.schema } }));
+  challenges = () => this.run(this.http.get<Challenge[]>('/api/challenges', { params: { schema: this.schema } }));
+  answer = (id: string) => this.run(this.http.get<SqlReply>(`/api/challenges/${id}/answer`));
+  check = (challenge: string, query: string) => this.run(this.http.post<Verdict>('/api/challenges/check', { challenge, query }));
   clauses = () => this.run(this.http.get<ClauseCard[]>('/api/clauses'));
   analyze = (query: string, goal: string) => this.post<Analysis>('analyze', { query, user_goal: goal || null });
   explain = (query: string) => this.post<Explanation>('explain', { query });
@@ -20,7 +26,7 @@ export class SqlApi {
     this.post<Draft>('generate', { goal, use_ai: true, ai_consent: true }, 130_000);
 
   private post<T>(path: string, body: object, wait = 15_000): Promise<T> {
-    return this.run(this.http.post<T>(`/api/sql/${path}`, body), wait);
+    return this.run(this.http.post<T>(`/api/sql/${path}`, { schema: this.schema, ...body }), wait);
   }
 
   private async run<T>(request: Observable<T>, wait = 15_000): Promise<T> {

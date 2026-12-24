@@ -11,11 +11,11 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
 from . import english as en
-from .analyzer import advanced_features, check, col_name, col_table, select_aliases, sources
+from .analyzer import advanced_features, check, col_name, col_table, only_simple_subqueries, select_aliases, sources
 from .builder import BuildError, Query, build, format_sql, main_table
 from .intent import Intent, read_goal
 from .models import (
-    AggregateSpec, ColumnRef, FilterSpec, GoalReading, Issue, OrderSpec, QuerySpec, Suggestion,
+    AggregateSpec, ColumnRef, FilterSpec, GoalReading, Issue, OrderSpec, QuerySpec, SubqueryFilter, Suggestion,
 )
 from .names import ident
 from .parser import DIALECT, Parsed, parse
@@ -30,6 +30,7 @@ WHEN = {
     "LIMIT": "Use LIMIT with ORDER BY for top-N questions.",
     "DISTINCT": "Use DISTINCT when you want each different value once.",
     "SELECT": "Add a column to SELECT when you want to see it in the result.",
+    "SUBQUERY": "Use a subquery when a condition depends on a figure the database has to look up or work out first.",
     "AGGREGATE": "Use an aggregate when you want one figure that summarises many rows.",
 }
 
@@ -197,6 +198,13 @@ def _goal_steps(intent: Intent, schema: Schema, base: exp.Select | None):
                           f"{f.column} is empty, so IS NULL finds {en.human(spec.from_table)} with no {other}.",
                           WHEN["JOIN"], f"Only {en.human(spec.from_table)} with no {other} are returned.", False))
             continue
+        if isinstance(f, SubqueryFilter):
+            again = " It does this again for each row's own group." if f.same else ""
+            steps.append(("WHERE + SUBQUERY", filt,
+                          f"You only want {noun} {phrase}. That figure is not in the row itself, so the query in "
+                          f"brackets finds it first, and WHERE compares each row with it.{again}",
+                          WHEN["SUBQUERY"], f"Only {noun} {phrase} are returned.", False))
+            continue
         if joined:
             why = (f"{en.plural(_label(schema, f)).capitalize()} are stored in the {f.table} table, not in {home}. "
                    f"JOIN brings them in, and WHERE keeps only {noun} {phrase}.")
@@ -266,13 +274,21 @@ def from_goal(intent: Intent, schema: Schema, base: exp.Select | None) -> tuple[
     # Row-level columns and filters cannot simply be added to a query that returns groups.
     mismatch = base is not None and not (intent.spec.aggregates or intent.spec.group_by) and bool(
         base.args.get("group") or any(e.find(*en.AGGREGATES) for e in base.expressions))
-    if base is None or mismatch:
+    # Where no single table is at the centre, a query about other tables would add rows or columns nobody asked for.
+    if base is not None and not schema.dataset.centre:
+        here, needed = set(sources(base).values()), set(sources(full.tree).values())
+        shown = {c.table for c in intent.spec.columns}
+        elsewhere = not here <= needed or bool(shown) and not here & shown
+    else:
+        elsewhere = False
+    if base is None or mismatch or elsewhere:
         names = clause_names(full.tree)
         from .explain import summary
         return [make(
             " + ".join(["SELECT", *names]), "relevant", "goal",
             "Your query returns one row per group, but your goal is about individual rows, so this starts afresh."
-            if mismatch else "This is a starting query for your goal, using the real tables and columns.",
+            if mismatch else "Your query is about other tables than your goal, so this starts afresh."
+            if elsewhere else "This is a starting query for your goal, using the real tables and columns.",
             "Use a complete draft when you would like to see how the pieces fit together.",
             full.sql().rstrip(";"), full.sql(), summary(full.tree))], False
     start = Query(schema, base)
@@ -549,7 +565,7 @@ def suggest(p: Parsed, schema: Schema, goal: str | None, issues: list[Issue]) ->
     required = fixes(p, issues, schema)
     broken = any(i.severity == "error" for i in issues)
     base = p.tree if isinstance(p.tree, exp.Select) and not broken else None
-    too_advanced = base is not None and bool(advanced_features(base))
+    too_advanced = base is not None and bool(advanced_features(base)) and not only_simple_subqueries(base)
     reading = GoalReading(status="none")
     wanted: list[Suggestion] = []
     if goal and goal.strip():

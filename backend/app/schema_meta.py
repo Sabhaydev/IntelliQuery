@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import MetaData, String, func, inspect, select
 from sqlalchemy.types import Integer, Numeric
 
+from .datasets import DATASETS, Dataset
 from .db import get_engine
 from .models import ColumnInfo, ColumnRef, TableInfo
 
@@ -17,6 +18,18 @@ class Schema:
     # distinct text values, so "IT" can be recognised as a department name
     values: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     averages: dict[tuple[str, str], float] = field(default_factory=dict)
+    # links where one row has several partners, such as a customer with many orders
+    repeats: set[tuple[str, str]] = field(default_factory=set)
+    dataset: Dataset = field(default_factory=lambda: DATASETS["sample"])
+
+    @property
+    def main(self) -> str:
+        return self.dataset.tables[0]
+
+    def fans_out(self, start: str, goal: str) -> bool:
+        """Would joining goal onto start repeat rows of start?"""
+        return any((other, theirs) in self.repeats and (ref := self.column(other, theirs).references) and ref.table == table
+                   for table, _, other, theirs in self.path(start, goal) or [])
 
     def column(self, table: str, column: str) -> ColumnInfo | None:
         info = self.tables.get(table)
@@ -30,12 +43,12 @@ class Schema:
         return next((c.name for c in cols if c.primary_key), cols[0].name)
 
     def label_column(self, table: str) -> str:
-        """The human-readable column: employee_name, department_name, role_name."""
+        """The human-readable column, such as employee_name. A table without one uses its id."""
         cols = self.tables[table].columns
         for c in cols:
             if c.kind == "text" and c.name.endswith("name"):
                 return c.name
-        return next((c.name for c in cols if c.kind == "text"), cols[0].name)
+        return self.primary_key(table)
 
     def measures(self, table: str) -> list[str]:
         """Numeric columns worth comparing or averaging (so, not ids)."""
@@ -77,18 +90,18 @@ def closest(word: str, options, cutoff: float = 0.7) -> str | None:
     return found[0] if found else None
 
 
-def _load() -> Schema:
+def _load(dataset: Dataset) -> Schema:
     engine = get_engine()
     insp = inspect(engine)
     tables: dict[str, TableInfo] = {}
-    order = {"employees": 0, "departments": 1, "job_roles": 2}
-    for name in sorted(insp.get_table_names("public"), key=lambda n: (order.get(n, 9), n)):
-        keys = set(insp.get_pk_constraint(name).get("constrained_columns", []))
+    home = dataset.pg_schema
+    for name in dataset.tables:
+        keys = set(insp.get_pk_constraint(name, schema=home).get("constrained_columns", []))
         refs = {
             fk["constrained_columns"][0]: ColumnRef(
                 table=fk["referred_table"], column=fk["referred_columns"][0]
             )
-            for fk in insp.get_foreign_keys(name) if len(fk["constrained_columns"]) == 1
+            for fk in insp.get_foreign_keys(name, schema=home) if len(fk["constrained_columns"]) == 1
         }
         tables[name] = TableInfo(name=name, columns=[
             ColumnInfo(
@@ -100,15 +113,17 @@ def _load() -> Schema:
                 primary_key=c["name"] in keys,
                 references=refs.get(c["name"]),
             )
-            for c in insp.get_columns(name)
+            for c in insp.get_columns(name, schema=home)
         ])
-    schema = Schema(tables)
+    schema = Schema(tables, dataset=dataset)
     meta = MetaData()
-    meta.reflect(engine, only=list(tables))
+    meta.reflect(engine, schema=home, only=list(tables))
     with engine.connect() as conn:
         for t, info in tables.items():
             for c in info.columns:
-                col = meta.tables[t].c[c.name]
+                col = meta.tables[f"{home}.{t}"].c[c.name]
+                if c.references and conn.execute(select(func.count(col) > func.count(col.distinct()))).scalar():
+                    schema.repeats.add((t, c.name))
                 if c.kind == "text":
                     rows = conn.execute(select(col).distinct().order_by(col).limit(200))
                     schema.values[(t, c.name)] = [r[0] for r in rows if r[0]]
@@ -119,14 +134,13 @@ def _load() -> Schema:
     return schema
 
 
-_cache: Schema | None = None
+_cache: dict[str, Schema] = {}
 _lock = threading.Lock()
 
 
-def get_schema() -> Schema:
-    global _cache
-    if _cache is None:
+def get_schema(key: str = "sample") -> Schema:
+    if key not in _cache:
         with _lock:
-            if _cache is None:
-                _cache = _load()
-    return _cache
+            if key not in _cache:
+                _cache[key] = _load(DATASETS[key])
+    return _cache[key]

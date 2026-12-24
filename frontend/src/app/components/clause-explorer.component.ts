@@ -22,7 +22,8 @@ import { SqlCodeComponent } from './sql-code.component';
           <app-sql-code [sql]="sql" />
           <footer>
             <button class="btn" (click)="ws.compare('AI draft', sql)">Preview</button>
-            <button class="btn strong" (click)="ws.accept(sql, 'The AI draft')">Use this query</button>
+            <button class="btn" (click)="ws.accept(sql, 'The AI draft')">Use this query</button>
+            <button class="btn strong" (click)="ws.useAndRun(sql, 'The AI draft')">Use and run</button>
             <button class="btn plain" (click)="ws.aiDraft.set(null)">Dismiss</button>
           </footer>
         }
@@ -31,7 +32,7 @@ import { SqlCodeComponent } from './sql-code.component';
     @if (a) {
       @switch (a.goal.status) {
         @case ('needs_clarification') { <div class="ask" role="status"><b>One question first</b><p>{{ a.goal.question }}</p></div> }
-        @case ('satisfied') { <p class="done" role="status"><b>Your query already does this.</b> Run it to see the rows.</p> }
+        @case ('satisfied') { <p class="done" role="status"><b>Your query already does this.</b> {{ ws.result() && !ws.stale() ? 'Its rows are in the results.' : 'Run it to see the rows.' }}</p> }
       }
       @for (t of a.goal.assumptions; track t) { <p class="quiet">{{ t }}</p> }
 
@@ -57,7 +58,8 @@ import { SqlCodeComponent } from './sql-code.component';
             <footer>
               <button class="btn" [attr.aria-expanded]="open() === s.id" (click)="preview(s)">
                 {{ open() === s.id ? 'Close preview' : 'Preview' }}</button>
-              <button class="btn strong" (click)="add(s)">{{ s.category === 'required' ? 'Apply fix' : 'Add to query' }}</button>
+              <button class="btn" (click)="add(s)">{{ s.category === 'required' ? 'Apply fix' : 'Add to query' }}</button>
+              <button class="btn strong" (click)="useAndRun(s)">{{ s.category === 'required' ? 'Fix and run' : 'Use and run' }}</button>
               <button class="btn plain" (click)="ws.dismiss(s)">Dismiss</button>
             </footer>
           </article>
@@ -68,7 +70,7 @@ import { SqlCodeComponent } from './sql-code.component';
           @if (ws.errors().length) {
             <h3>Fix the query first</h3><p>The message under the editor says what is missing.</p>
           } @else if (a.unsupported.length) {
-            <h3>No suggestions for this query</h3><p>It uses {{ a.unsupported.join(' and ') }}, which IntelliQuery cannot explain yet. You can still run it.</p>
+            <h3>No suggestions for this query</h3><p>IntelliQuery cannot suggest changes to a query with {{ a.unsupported.join(' and ') }} yet. You can still run it.</p>
           } @else if (!ws.query().trim()) {
             <h3>Start with a question</h3><p>Describe what you want to find out in the box at the top, or type a query.</p>
           } @else {
@@ -103,8 +105,15 @@ export class SuggestionsComponent {
 
   protected add(s: Suggestion) {
     this.open.set(null);
-    this.ws.accept(s.revised_query, s.category === 'required' ? 'The fix' : s.construct);
+    this.ws.accept(s.revised_query, this.label(s));
   }
+
+  protected useAndRun(s: Suggestion) {
+    this.open.set(null);
+    this.ws.useAndRun(s.revised_query, this.label(s));
+  }
+
+  private label = (s: Suggestion) => (s.category === 'required' ? 'The fix' : s.construct);
 }
 
 function familyOf(name: string): string {

@@ -106,10 +106,16 @@ def test_valid_queries_are_not_flagged(post, rows, sql):
 
 
 def test_unsupported_syntax_is_reported_honestly(post):
-    sql = "SELECT employee_name FROM employees WHERE salary > (SELECT AVG(salary) FROM employees)"
+    sql = "SELECT employee_name FROM employees WHERE department_id IN (SELECT department_id FROM departments)"
     assert post("analyze", query=sql)["unsupported"] == ["subquery"]
     r = post("explain", query=sql)
     assert "cannot explain" in r["summary"] and r["breakdown"] == []
+
+
+def test_a_simple_subquery_is_summarised(post):
+    sql = "SELECT employee_name FROM employees WHERE salary > (SELECT AVG(salary) FROM employees)"
+    assert post("analyze", query=sql)["unsupported"] == ["subquery"]
+    assert "earning more than the average salary" in post("explain", query=sql)["summary"]
 
 
 def test_explain_matches_the_spec(post):

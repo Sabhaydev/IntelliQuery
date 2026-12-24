@@ -1,9 +1,16 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Analysis, ClauseCard, Comparison, Construct, Draft, Explanation, Health, Issue, Result, Suggestion, TableInfo } from '../models';
+import { Analysis, Challenge, ClauseCard, Comparison, Construct, Dataset, Draft, Explanation, Health, Issue, Result, Suggestion, TableInfo, Verdict } from '../models';
 import { SqlApi } from './sql-api';
 
-export type Tab = 'suggest' | 'query' | 'build' | 'tables';
-export const STARTER = 'SELECT employee_name\nFROM employees;';
+export type Tab = 'suggest' | 'query' | 'build' | 'practice' | 'tables';
+const STARTER = 'SELECT employee_name\nFROM employees;';
+
+function savedProgress(): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem('iq-solved') ?? '[]');
+    return Array.isArray(saved) ? saved : [];
+  } catch { return []; /* storage may be blocked or damaged */ }
+}
 
 /** Shared state of the workspace. The query only ever changes through a user action. */
 @Injectable({ providedIn: 'root' })
@@ -24,6 +31,13 @@ export class Workspace {
   readonly comparing = signal<string | null>(null);
   readonly dismissed = signal<ReadonlySet<string>>(new Set());
   readonly tables = signal<TableInfo[]>([]);
+  readonly datasets = signal<Dataset[]>([]);
+  readonly datasetKey = signal('sample');
+  readonly dataset = computed(() => this.datasets().find((d) => d.key === this.datasetKey()));
+  readonly challenges = signal<Challenge[]>([]);
+  readonly challenge = signal<Challenge | null>(null);
+  readonly verdict = signal<Verdict | null>(null);
+  readonly solved = signal<ReadonlySet<string>>(new Set(savedProgress()));
   readonly cards = signal<ClauseCard[]>([]);
   readonly health = signal<Health | null>(null);
   readonly offline = signal<string | null>(null);
@@ -45,6 +59,8 @@ export class Workspace {
 
   private timer?: ReturnType<typeof setTimeout>;
   private turn = 0;
+  /** The query left behind in each database, so switching never loses work. */
+  private kept = new Map<string, string>();
   private noticeTimer?: ReturnType<typeof setTimeout>;
 
   async start() {
@@ -52,7 +68,10 @@ export class Workspace {
       const health = await this.api.health();
       this.health.set(health);
       if (health.status !== 'ok') throw new Error('The sample database is not running. Start it with: npm run db');
-      const [tables, cards] = await Promise.all([this.api.tables(), this.api.clauses()]);
+      const [datasets, tables, cards, challenges] = await Promise.all(
+        [this.api.datasets(), this.api.tables(), this.api.clauses(), this.api.challenges()]);
+      this.challenges.set(challenges);
+      this.datasets.set(datasets);
       this.tables.set(tables);
       this.cards.set(cards);
       this.offline.set(null);
@@ -60,6 +79,26 @@ export class Workspace {
     } catch (e) {
       this.offline.set((e as Error).message);
     }
+  }
+
+  async switchTo(key: string) {
+    if (key === this.datasetKey()) return;
+    this.kept.set(this.datasetKey(), this.query());
+    this.api.schema = key;
+    this.datasetKey.set(key);
+    this.clear();
+    this.analysis.set(null);
+    this.pick(null);
+    this.replaceText(this.kept.get(key) ?? this.dataset()!.starter);
+    try {
+      const [tables, challenges] = await Promise.all([this.api.tables(), this.api.challenges()]);
+      if (key !== this.datasetKey()) return; // switched again meanwhile
+      this.tables.set(tables);
+      this.challenges.set(challenges);
+    } catch (e) {
+      this.offline.set((e as Error).message);
+    }
+    await this.analyze();
   }
 
   edited(sql: string) {
@@ -132,6 +171,35 @@ export class Workspace {
     }
   }
 
+  pick(c: Challenge | null) {
+    this.challenge.set(c);
+    this.verdict.set(null);
+  }
+
+  /** Runs the query and compares its rows with the challenge's answer. */
+  async check() {
+    const c = this.challenge(), sql = this.query();
+    if (!c || this.running()) return;
+    this.running.set(true);
+    this.comparison.set(null);
+    try {
+      const v = await this.api.check(c.id, sql);
+      if (c !== this.challenge()) return;
+      this.verdict.set(v);
+      this.result.set(v.result);
+      this.resultFor.set(sql);
+      this.offline.set(null);
+      if (v.passed) {
+        this.solved.update((s) => new Set(s).add(c.id));
+        try { localStorage.setItem('iq-solved', JSON.stringify([...this.solved()])); } catch { /* not remembered */ }
+      }
+    } catch (e) {
+      this.offline.set((e as Error).message);
+    } finally {
+      this.running.set(false);
+    }
+  }
+
   /** Runs the current and the proposed query side by side. The editor is not touched. */
   async compare(title: string, revised: string) {
     this.comparing.set(revised);
@@ -167,6 +235,11 @@ export class Workspace {
     if (this.comparison()?.revised !== sql) this.comparison.set(null);
   }
 
+  async useAndRun(sql: string, what: string) {
+    this.accept(sql, what);
+    await this.run();
+  }
+
   dismiss(s: Suggestion) {
     this.dismissed.update((d) => new Set(d).add(s.id));
     if (this.comparison()?.revised === s.revised_query) this.comparison.set(null);
@@ -184,14 +257,18 @@ export class Workspace {
     }
   }
 
-  reset() {
+  private clear() {
     this.goal.set('');
-    this.replaceText(STARTER);
     this.result.set(null);
     this.comparison.set(null);
     this.explanation.set(null);
     this.dismissed.set(new Set());
     this.aiDraft.set(null);
+  }
+
+  reset() {
+    this.clear();
+    this.replaceText(this.dataset()?.starter ?? STARTER);
     this.tab.set('suggest');
     this.analyze();
     this.say('Back to the starting query.');

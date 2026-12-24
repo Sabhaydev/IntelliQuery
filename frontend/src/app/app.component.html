@@ -1,6 +1,7 @@
 <header class="top">
   <h1><svg viewBox="0 0 24 24" aria-hidden="true"><path class="l1" d="M3 6h10"/><path class="l2" d="M3 12h18"/><path class="l3" d="M3 18h7"/></svg>IntelliQuery</h1>
-  <label class="schema">Database <select id="schema"><option>Sample company (PostgreSQL)</option></select></label>
+  <label class="schema">Database <select id="schema" [value]="ws.datasetKey()" (change)="switchTo($any($event.target).value)">
+    @for (d of ws.datasets(); track d.key) { <option [value]="d.key">{{ d.title }}</option> }</select></label>
   <nav aria-label="Query actions">
     <button class="btn plain" (click)="reset()">Reset</button>
     <button class="btn plain" (click)="ws.format()">Format</button>
@@ -18,12 +19,12 @@
 <form class="goal" (ngSubmit)="ask(draft)">
   <label for="goal">What do you want to find out?</label>
   <div class="goal-row">
-    <input id="goal" name="goal" [(ngModel)]="draft" maxlength="500" autocomplete="off" placeholder="For example: employees in HR earning less than 40,000">
+    <input id="goal" name="goal" [(ngModel)]="draft" maxlength="500" autocomplete="off" [placeholder]="ws.dataset()?.placeholder ?? ''">
     <button class="btn strong" type="submit">Suggest SQL</button>
     @if (ws.goal()) { <button class="btn plain" type="button" (click)="ask('')">Clear</button> }
   </div>
   <div class="examples"><span class="quiet">Try</span>
-    @for (e of examples; track e) { <button type="button" [attr.aria-pressed]="ws.goal() === e" (click)="ask(e)">{{ e }}</button> }</div>
+    @for (e of ws.dataset()?.examples; track e) { <button type="button" [attr.aria-pressed]="ws.goal() === e" (click)="ask(e)">{{ e }}</button> }</div>
   @if (ws.health()?.ai_available) {
     <div class="ai"><label class="check"><input type="checkbox" name="consent" [(ngModel)]="consent"> Send this question and the table and column names to Anthropic’s Claude. No rows are sent.</label>
       <button class="btn small" type="button" [disabled]="!consent || draft.trim().length < 2 || ws.aiBusy()" (click)="ws.draftWithAi(draft)">Draft with AI</button></div>
@@ -55,6 +56,7 @@
         @case ('suggest') { <app-suggestions /> }
         @case ('query') { <app-clause-explorer /> }
         @case ('build') { <app-query-builder /> }
+        @case ('practice') { <app-practice /> }
         @case ('tables') { <app-schema-explorer /> }
       }
     </div>

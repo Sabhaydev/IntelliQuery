@@ -47,7 +47,7 @@ def check_policy(p: Parsed, schema: Schema) -> list[Issue]:
             deny("not_allowed", "Recursive queries are not allowed in the sample database.")
         elif isinstance(n, exp.Table):
             name = ident(n.this)
-            outside = (n.db and n.db.lower() != "public") or n.catalog
+            outside = (n.db and n.db.lower() != schema.dataset.pg_schema) or n.catalog
             if outside or not isinstance(n.this, exp.Identifier) or name not in schema.tables and name not in ctes:
                 deny("table_not_allowed", f"“{n.sql(dialect='postgres')}” is not one of the sample tables.",
                      f"Available tables: {', '.join(schema.tables)}.")

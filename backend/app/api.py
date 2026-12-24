@@ -4,12 +4,14 @@ from . import ai
 from .analyzer import analyze, check
 from .builder import BuildError, build, format_sql
 from .catalogue import CARDS, get_card
+from .challenges import CHALLENGES, Challenge, CheckResponse, mark
 from .config import get_settings
+from .datasets import DATASETS
 from .executor import execute
 from .explain import breakdown, summary
 from .intent import read_goal
 from .models import (
-    AnalyzeResponse, BuildRequest, ClauseCard, ColumnInfo, ExecuteResponse, ExplainResponse,
+    AnalyzeResponse, BuildRequest, CheckRequest, ClauseCard, ColumnInfo, DatasetKey, ExecuteResponse, ExplainResponse,
     GenerateRequest, GenerateResponse, HealthResponse, QueryRequest, SqlResponse,
     SuggestResponse, TableInfo,
 )
@@ -26,7 +28,8 @@ router = APIRouter(prefix="/api")
 def health() -> HealthResponse:
     s = get_settings()
     try:
-        get_schema()
+        for key in DATASETS:
+            get_schema(key)
         status = "ok"
     except Exception:  # any failure here means the same thing to the page
         status = "database_unavailable"
@@ -35,7 +38,7 @@ def health() -> HealthResponse:
 
 @router.post("/sql/analyze")
 def analyze_sql(req: QueryRequest) -> AnalyzeResponse:
-    schema, p = get_schema(), parse(req.query)
+    schema, p = get_schema(req.schema_name), parse(req.query)
     res = analyze(p, schema)
     res.suggestions, res.goal = suggest(p, schema, req.user_goal, res.errors + res.warnings)
     return res
@@ -43,7 +46,7 @@ def analyze_sql(req: QueryRequest) -> AnalyzeResponse:
 
 @router.post("/sql/suggest")
 def suggest_sql(req: QueryRequest) -> SuggestResponse:
-    schema, p = get_schema(), parse(req.query)
+    schema, p = get_schema(req.schema_name), parse(req.query)
     res = analyze(p, schema)
     found, goal = suggest(p, schema, req.user_goal, res.errors + res.warnings)
     return SuggestResponse(success=True, suggestions=found, goal=goal, errors=res.errors)
@@ -55,7 +58,7 @@ def explain_sql(req: QueryRequest) -> ExplainResponse:
     if not req.query.strip():
         return ExplainResponse(success=False, errors=[
             issue("", "empty", "There is no query to explain yet.", "Write a SELECT query first.")])
-    res = analyze(p, get_schema())
+    res = analyze(p, get_schema(req.schema_name))
     if res.errors:
         return ExplainResponse(success=False, errors=res.errors, warnings=res.warnings)
     return ExplainResponse(success=True, summary=summary(p.tree), breakdown=breakdown(p), warnings=res.warnings)
@@ -63,7 +66,7 @@ def explain_sql(req: QueryRequest) -> ExplainResponse:
 
 @router.post("/sql/build")
 def build_sql(req: BuildRequest) -> SqlResponse:
-    schema, base = get_schema(), None
+    schema, base = get_schema(req.schema_name), None
     if req.base_query and req.base_query.strip():
         p = parse(req.base_query)
         errors = p.errors or [i for i in check(p, schema) if i.severity == "error"]
@@ -96,12 +99,12 @@ def format_query(req: QueryRequest) -> SqlResponse:
 
 @router.post("/sql/execute")
 def execute_sql(req: QueryRequest) -> ExecuteResponse:
-    return execute(req.query, get_schema())
+    return execute(req.query, get_schema(req.schema_name))
 
 
 @router.post("/sql/generate")
 def generate_sql(req: GenerateRequest) -> GenerateResponse:
-    schema = get_schema()
+    schema = get_schema(req.schema_name)
     if req.use_ai:
         if not get_settings().ai_enabled:
             raise HTTPException(409, "AI drafting is switched off on this server.")
@@ -148,14 +151,41 @@ def clause(name: str) -> ClauseCard:
     return card
 
 
+def _challenge(key: str) -> Challenge:
+    if key not in CHALLENGES:
+        raise HTTPException(404, "There is no challenge with that name.")
+    return CHALLENGES[key]
+
+
+@router.get("/challenges")
+def challenges(schema: DatasetKey = "sample") -> list[dict]:
+    return [c.model_dump(exclude={"answer"}) for c in CHALLENGES.values() if c.dataset == schema]
+
+
+@router.get("/challenges/{key}/answer")
+def challenge_answer(key: str) -> SqlResponse:
+    return SqlResponse(success=True, sql=_challenge(key).answer)
+
+
+@router.post("/challenges/check")
+def check_challenge(req: CheckRequest) -> CheckResponse:
+    c = _challenge(req.challenge)
+    return mark(c, req.query, get_schema(c.dataset))
+
+
+@router.get("/datasets")
+def datasets() -> list[dict]:
+    return [d.model_dump(include={"key", "title", "note", "starter", "placeholder", "examples"}) for d in DATASETS.values()]
+
+
 @router.get("/schema/tables")
-def tables() -> list[TableInfo]:
-    return list(get_schema().tables.values())
+def tables(schema: DatasetKey = "sample") -> list[TableInfo]:
+    return list(get_schema(schema).tables.values())
 
 
 @router.get("/schema/tables/{name}/columns")
-def columns(name: str) -> list[ColumnInfo]:
-    info = get_schema().tables.get(name.lower())
+def columns(name: str, schema: DatasetKey = "sample") -> list[ColumnInfo]:
+    info = get_schema(schema).tables.get(name.lower())
     if not info:
         raise HTTPException(404, f"There is no table called “{name}”.")
     return info.columns
