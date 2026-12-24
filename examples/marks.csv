@@ -1,0 +1,11 @@
+mark_id,student_id,subject,score
+1,1,Maths,88
+2,1,Science,92
+3,2,Maths,75
+4,2,Science,81
+5,3,Maths,64
+6,3,Science,58
+7,4,Maths,95
+8,4,Science,90
+9,5,Maths,47
+10,5,Science,69

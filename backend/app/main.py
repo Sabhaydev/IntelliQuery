@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .api import router
 from .config import get_settings
 from .executor import DatabaseUnavailable
+from .own_data import ConnectionProblem, NoOwnData
 
 log = logging.getLogger("intelliquery")
 settings = get_settings()
@@ -24,11 +25,13 @@ app.add_middleware(
 @app.middleware("http")
 async def limit_body(request: Request, call_next):
     if request.method == "POST":
+        upload = request.url.path == "/api/data/tables"
         size = request.headers.get("content-length")
         if size is None or not size.isdigit():
             return JSONResponse({"detail": "The request must state its size."}, 411)
-        if int(size) > settings.max_body_bytes:
-            return JSONResponse({"detail": "The request is too large."}, 413)
+        if int(size) > (settings.max_upload_bytes if upload else settings.max_body_bytes):
+            return JSONResponse({"detail": f"The file is too large. The limit is {settings.max_upload_bytes // 1_000_000} MB."
+                                 if upload else "The request is too large."}, 413)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
@@ -47,7 +50,18 @@ async def invalid(_: Request, e: RequestValidationError):
 @app.exception_handler(SQLAlchemyError)
 async def no_database(_: Request, e: Exception):
     log.error("Database problem: %s", type(e).__name__)
-    return JSONResponse({"detail": "The sample database is not running. Start it with: npm run db"}, 503)
+    own = str(e) if isinstance(e, DatabaseUnavailable) else ""
+    return JSONResponse({"detail": own or "The sample database is not running. Start it with: npm run db"}, 503)
+
+
+@app.exception_handler(NoOwnData)
+async def nothing_added(_: Request, e: NoOwnData):
+    return JSONResponse({"detail": str(e)}, 404)
+
+
+@app.exception_handler(ConnectionProblem)
+async def not_connected(_: Request, e: ConnectionProblem):
+    return JSONResponse({"detail": str(e)}, 503)
 
 
 @app.exception_handler(Exception)

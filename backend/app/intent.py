@@ -6,6 +6,7 @@ app can ask instead of guessing.
 import re
 from dataclasses import dataclass, field
 
+from .datasets import DATASETS
 from .english import human, join_words, plural, singular
 from .models import AggregateSpec, ColumnRef, FilterSpec, HavingSpec, OrderSpec, QuerySpec
 from .models import JoinSpec, SubqueryFilter
@@ -72,6 +73,8 @@ MEANINGFUL = set("not no without except excluding than above below under over mo
                  "exactly average avg mean two three four five six seven eight nine ten".split())
 SUPERLATIVE = set("highest lowest most least top bottom best worst".split())  # these must end up as a sort
 
+FIGURE_WORDS = set("total sum combined biggest largest smallest latest newest oldest maximum minimum max min count".split())
+
 
 @dataclass
 class Mention:
@@ -104,6 +107,10 @@ def _num(m: re.Match, group: int = 1) -> int | float:
     return int(n) if n == int(n) else n
 
 
+class NoFigures(LookupError):
+    """The question needs a number, and these tables have none."""
+
+
 class Reader:
     def __init__(self, goal: str, schema: Schema):
         self.schema, self.out = schema, Intent()
@@ -127,7 +134,7 @@ class Reader:
         self.used = bytearray(len(self.text))
         self.mentions = self._find_mentions()
         named = [m.table for m in self.mentions if m.kind == "table"] or [m.table for m in self.mentions if m.kind == "column"]
-        self.subject = self.centre or (named or list(schema.dataset.main_figure)[-1:])[0]
+        self.subject = self.centre or (named or [schema.default_table])[0]
 
     # ---- vocabulary
     def _phrases(self) -> list[tuple[str, Mention]]:
@@ -186,6 +193,8 @@ class Reader:
         values = sorted(((v, t, c) for (t, c), vs in self.schema.values.items() for v in vs),
                         key=lambda x: -len(x[0]))
         for v, t, c in values:
+            if v.lower() not in self.text:
+                continue
             for m in re.finditer(rf"(?<![\w'])['\"]?{re.escape(v.lower())}(?:s\b)?['\"]?(?!\w)", self.text):
                 if v.lower() in STOP | {"it"} and not self._really_value(m, v):
                     continue
@@ -244,6 +253,8 @@ class Reader:
         if named:
             return self.as_column(named)
         figures = self.schema.dataset.main_figure
+        if not figures:
+            return None
         table = self.subject if self.subject in figures else list(figures)[-1]
         return ColumnRef(table=table, column=figures[table])
 
@@ -451,7 +462,7 @@ class Reader:
             target = self.mention_at(m.end())
             distinct = bool(re.match(r"\s*(?:the\s+)?(?:different|unique|distinct)", self.text[m.end():]))
             end = m.end()
-            table = self.centre or list(self.schema.dataset.main_figure)[-1]
+            table = self.centre or self.schema.default_table
             column = None
             if target and target.kind == "table":
                 table, end = target.table, target.end
@@ -600,6 +611,8 @@ class Reader:
                 self._having(spec, agg[2], op, value)
                 continue
             ref = self.as_column(col) if col and (not verb or col.end >= verb[-1] or not self.is_number(col)) else self.measure
+            if not ref:
+                raise NoFigures
             if col:
                 self.take(col.start, col.end)
             if op == "BETWEEN":
@@ -773,6 +786,8 @@ class Reader:
                 self.take(x.start, x.end)
         if aggs:
             return OrderSpec(aggregate=aggs[-1], direction=direction)
+        if not self.measure:
+            raise NoFigures
         return OrderSpec(column=self.measure, direction=direction)
 
     def _outputs(self, spec, aggs):
@@ -926,6 +941,8 @@ class Reader:
         spec = self.out.spec
         important = MEANINGFUL if spec.order_by or spec.limit or self.best_in \
             or any(a.function in ("MIN", "MAX") for a in spec.aggregates) else MEANINGFUL | SUPERLATIVE
+        if self.schema.dataset.key not in DATASETS:  # no everyday phrases are known for these tables
+            important = important | FIGURE_WORDS
         words = [w for w in re.findall(r"[A-Za-z][A-Za-z_]*|\d[\d,]*", text)
                  if w.isdigit() or w.lower() in important or len(w) > 1 and w.lower() not in STOP]
         out = self.out
@@ -947,12 +964,16 @@ class Reader:
         shown = join_words([f"“{w}”" for w in out.unresolved[:4]])
         columns = [human(c.name) for t in self.schema.tables.values() for c in t.columns
                    if not c.name.endswith("_id")]
-        out.question = (f"I could not match {shown} to anything in the sample tables. "
+        out.question = (f"I could not match {shown} to anything in these tables. "
                         f"The data has {join_words(columns)}. Which of these do you mean?")
 
 
 def read_goal(goal: str, schema: Schema) -> Intent:
-    intent = Reader(goal, schema).read()
+    try:
+        intent = Reader(goal, schema).read()
+    except NoFigures:
+        return Intent(question="These tables have no column of numbers to compare or add up. "
+                               f"You can ask things like “{schema.dataset.try_values}”.")
     if intent.empty and not intent.question:
         intent.question = ("I could not tell what to look up. Try naming what you want to see, "
                            f"for example “{schema.dataset.try_values}”.")

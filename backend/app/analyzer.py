@@ -155,7 +155,7 @@ def check(p: Parsed, schema: Schema) -> list[Issue]:
         name = ident(t.this)
         if name and name not in schema.tables and name not in cte:
             near = closest(name, schema.tables)
-            add("unknown_table", f"There is no table called “{name}” in the sample schema.",
+            add("unknown_table", f"There is no table called “{name}” in this database.",
                 f"Did you mean {near}?" if near else f"Available tables: {known}.", t.this)
     if out or not isinstance(tree, exp.Select) or any(f != "CASE" for f in advanced_features(tree)):
         return out
@@ -357,10 +357,10 @@ def _check_conditions(add, tree, owner, schema: Schema):
                 f"Put the value in single quotes: '{right.this}'.", left.this)
         elif info.kind == "text" and isinstance(node, (exp.EQ, exp.In)):
             values = schema.values.get((table, name), [])
-            if values and right.this not in values:
+            if values and right.this not in values and (table, name) not in schema.partial:
                 same = next((v for v in values if v.lower() == right.this.lower()), None)
                 shown = ", ".join(values[:6])
-                add("value_not_found", f"No {english.human(name)} is exactly '{right.this}' in the sample data.",
+                add("value_not_found", f"No {english.human(name)} is exactly '{right.this}' in this data.",
                     f"Capital letters matter. Try '{same}'." if same else f"Values include: {shown}.",
                     left.this, "warning")
 
@@ -419,7 +419,7 @@ def analyze(p: Parsed, schema: Schema) -> AnalyzeResponse:
             "IntelliQuery can summarise this query, but cannot explain its subquery clause by clause yet."
             if res.unsupported == ["subquery"] and only_simple_subqueries(tree) else
             f"This query uses {what}, which IntelliQuery cannot explain or make suggestions for yet.",
-            "You can still run it if it only reads the sample tables.", severity="info"))
+            "You can still run it if it only reads these tables.", severity="info"))
     res.success = not res.errors
     res.tables = list(dict.fromkeys(ident(t.this) for t in tree.find_all(exp.Table)))
     res.columns = list(dict.fromkeys(

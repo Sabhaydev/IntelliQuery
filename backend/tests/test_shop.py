@@ -76,7 +76,7 @@ def test_shop_asks_instead_of_guessing(shop, goal, word):
 
 
 def test_shop_examples_all_work(client, shop):
-    for d in client.get("/api/datasets").json():
+    for d in client.get("/api/datasets").json()[:2]:  # the built-in ones, not uploads another test run may be changing
         for goal in d["examples"] + [d["placeholder"].removeprefix("For example: ")]:
             r = client.post("/api/sql/generate", json={"goal": goal, "schema": d["key"]}).json()
             assert r["success"], (goal, r)

@@ -35,8 +35,8 @@ _FRIENDLY = {
     "42883": ("type_mismatch", "Two values of different types are being compared or combined.", "Check that text is in single quotes and numbers are not."),
     "22P02": ("type_mismatch", "A text value was used where a number is needed.", "Compare numeric columns with plain numbers."),
     "22012": ("division_by_zero", "The query divides by zero.", "Use NULLIF(column, 0) in the divisor."),
-    "42501": ("not_allowed", "The sample database refused this. It is read-only.", None),
-    "25006": ("not_allowed", "The sample database refused this. It is read-only.", None),
+    "42501": ("not_allowed", "The database refused this. It is read-only.", None),
+    "25006": ("not_allowed", "The database refused this. It is read-only.", None),
 }
 
 
@@ -55,7 +55,7 @@ def execute(sql: str, schema: Schema) -> ExecuteResponse:
     statement = p.tree.sql(dialect=DIALECT, comments=False)
     started = time.perf_counter()
     try:
-        with get_engine().connect() as conn:
+        with get_engine(schema.dataset.source).connect() as conn:
             conn.execute(text("SET TRANSACTION READ ONLY"))
             conn.execute(text("SELECT set_config('statement_timeout', :ms, true), set_config('search_path', :home, true)"),
                          {"ms": str(settings.statement_timeout_ms), "home": schema.dataset.pg_schema})
@@ -68,7 +68,8 @@ def execute(sql: str, schema: Schema) -> ExecuteResponse:
             conn.rollback()
     except (OperationalError, PoolTimeout) as e:
         if getattr(getattr(e, "orig", None), "sqlstate", None) != "57014":
-            raise DatabaseUnavailable from e
+            raise DatabaseUnavailable("Your own database is not answering. Check that it is running."
+                                      if schema.dataset.source == "connected" else "") from e
         return _failed(sql, e)
     except DBAPIError as e:
         return _failed(sql, e)

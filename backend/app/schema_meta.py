@@ -4,7 +4,8 @@ import threading
 from collections import deque
 from dataclasses import dataclass, field
 
-from sqlalchemy import MetaData, String, func, inspect, select
+from sqlalchemy import MetaData, String, func, inspect, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.types import Integer, Numeric
 
 from .datasets import DATASETS, Dataset
@@ -20,11 +21,18 @@ class Schema:
     averages: dict[tuple[str, str], float] = field(default_factory=dict)
     # links where one row has several partners, such as a customer with many orders
     repeats: set[tuple[str, str]] = field(default_factory=set)
+    # text columns with more values than were read, so an unknown value is no reason to warn
+    partial: set[tuple[str, str]] = field(default_factory=set)
     dataset: Dataset = field(default_factory=lambda: DATASETS["sample"])
 
     @property
     def main(self) -> str:
         return self.dataset.tables[0]
+
+    @property
+    def default_table(self) -> str:
+        """What a question is about when it names no table."""
+        return list(self.dataset.main_figure or self.dataset.tables)[-1]
 
     def fans_out(self, start: str, goal: str) -> bool:
         """Would joining goal onto start repeat rows of start?"""
@@ -91,7 +99,8 @@ def closest(word: str, options, cutoff: float = 0.7) -> str | None:
 
 
 def _load(dataset: Dataset) -> Schema:
-    engine = get_engine()
+    engine = get_engine(dataset.source)
+    own = dataset.key not in DATASETS
     insp = inspect(engine)
     tables: dict[str, TableInfo] = {}
     home = dataset.pg_schema
@@ -102,6 +111,7 @@ def _load(dataset: Dataset) -> Schema:
                 table=fk["referred_table"], column=fk["referred_columns"][0]
             )
             for fk in insp.get_foreign_keys(name, schema=home) if len(fk["constrained_columns"]) == 1
+            and fk["referred_schema"] in (home, None) and fk["referred_table"] in dataset.tables
         }
         tables[name] = TableInfo(name=name, columns=[
             ColumnInfo(
@@ -119,9 +129,15 @@ def _load(dataset: Dataset) -> Schema:
     meta = MetaData()
     meta.reflect(engine, schema=home, only=list(tables))
     with engine.connect() as conn:
+        if own:
+            conn.execute(text("SET TRANSACTION READ ONLY"))
+            conn.execute(text("SET LOCAL statement_timeout = '5s'"))
         for t, info in tables.items():
             for c in info.columns:
                 col = meta.tables[f"{home}.{t}"].c[c.name]
+                if own:  # someone else's table may be huge, so look at the first rows only
+                    _peek(conn, schema, t, c, col)
+                    continue
                 if c.references and conn.execute(select(func.count(col) > func.count(col.distinct()))).scalar():
                     schema.repeats.add((t, c.name))
                 if c.kind == "text":
@@ -134,6 +150,28 @@ def _load(dataset: Dataset) -> Schema:
     return schema
 
 
+OWN_ROWS, OWN_VALUES = 50_000, 1000
+
+
+def _peek(conn, schema: Schema, t: str, c: ColumnInfo, col):
+    some = select(col.label("v")).limit(OWN_ROWS).subquery().c.v
+    if c.references:
+        seen, different = conn.execute(select(func.count(some), func.count(some.distinct()))).one()
+        if seen > different or seen == OWN_ROWS:
+            schema.repeats.add((t, c.name))
+    if c.kind == "text":
+        found = [r[0] for r in conn.execute(select(some).distinct().where(some.is_not(None)).order_by(some).limit(OWN_VALUES + 1))]
+        rows = conn.execute(select(func.count()).select_from(select(col).limit(OWN_ROWS).subquery())).scalar()
+        kept = [v for v in found[:OWN_VALUES] if v.strip() and len(v) <= 80]
+        if len(kept) < len(found) or rows == OWN_ROWS:
+            schema.partial.add((t, c.name))
+        schema.values[(t, c.name)] = kept
+    elif c.name in schema.measures(t):
+        avg = conn.execute(select(func.avg(some))).scalar()
+        if avg is not None:
+            schema.averages[(t, c.name)] = float(avg)
+
+
 _cache: dict[str, Schema] = {}
 _lock = threading.Lock()
 
@@ -142,5 +180,23 @@ def get_schema(key: str = "sample") -> Schema:
     if key not in _cache:
         with _lock:
             if key not in _cache:
-                _cache[key] = _load(DATASETS[key])
+                _cache[key] = _load(DATASETS[key]) if key in DATASETS else _load_own(key)
     return _cache[key]
+
+
+def forget(key: str):
+    """The tables changed, so read them again next time."""
+    with _lock:
+        _cache.pop(key, None)
+
+
+def _load_own(key: str) -> Schema:
+    from . import own_data  # it builds on the goal reader, which builds on this module
+    try:
+        schema = _load(own_data.dataset(key))
+    except SQLAlchemyError as e:
+        if key != "connected":
+            raise
+        raise own_data.ConnectionProblem("Your database is connected, but its tables could not be read in time.") from e
+    own_data.personalise(schema)
+    return schema

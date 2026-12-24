@@ -1,9 +1,14 @@
 """Tests run against the real sample database. Start it first with: npm run db"""
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.schema_meta import get_schema
+os.environ["UPLOADS_SCHEMA"] = "mydata_test"  # never the tables someone really uploaded
+os.environ["MY_DATABASE_URL"] = ""
+
+from app.main import app  # noqa: E402
+from app.schema_meta import get_schema  # noqa: E402
 
 
 @pytest.fixture(scope="session")

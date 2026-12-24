@@ -399,6 +399,9 @@ def build(spec: QuerySpec, schema: Schema, base: exp.Select | None = None) -> Qu
             if c not in keys:
                 keys.append(c)
         q.summarise(spec.aggregates, keys)
+        shown = q.tree.expressions
+        if sorted(spec.show_order) == list(range(len(shown))):
+            q.tree.set("expressions", [shown[i] for i in spec.show_order])
     else:
         q.add_columns(spec.columns)
         if not q.tree.expressions:

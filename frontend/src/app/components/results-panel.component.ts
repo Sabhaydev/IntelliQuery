@@ -1,6 +1,8 @@
-import { Component, ElementRef, computed, effect, inject, input } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, input, signal } from '@angular/core';
 import { Cell, Result } from '../models';
+import { download, toCells, toCsv } from '../services/export';
 import { Workspace } from '../services/workspace';
+import { ResultChartComponent } from './result-chart.component';
 
 @Component({
   selector: 'app-result-table',
@@ -93,10 +95,10 @@ export class ComparisonPanelComponent {
 
 @Component({
   selector: 'app-results-panel',
-  imports: [ResultTableComponent, ComparisonPanelComponent],
+  imports: [ResultTableComponent, ComparisonPanelComponent, ResultChartComponent],
   template: `
     @let r = ws.result();
-    @if (ws.running() || ws.comparing()) { <p class="status busy" role="status">Running on the sample database…</p> }
+    @if (ws.running() || ws.comparing()) { <p class="status busy" role="status">Running your query…</p> }
     @else if (ws.comparison()) { <app-comparison-panel /> }
     @else if (r) {
       <p class="run-line" role="status">
@@ -104,7 +106,15 @@ export class ComparisonPanelComponent {
         @else { <b>The query did not run</b> }
         @if (ws.stale()) { <span class="stale">Your query has changed since. Run it again to update.</span> }
       </p>
-      <app-result-table [result]="r" />
+      @if (r.success && r.rows.length) {
+        <div class="result-tools">
+          <span role="group" aria-label="View"><button class="btn small toggle" [attr.aria-pressed]="!chart()" (click)="chart.set(false)">Table</button>
+            <button class="btn small toggle" [attr.aria-pressed]="chart()" (click)="chart.set(true)">Chart</button></span>
+          <button class="btn small" (click)="csv(r)">Download CSV</button>
+          <button class="btn small" (click)="ws.copy(cells(r), 'The rows are copied. Paste them into a spreadsheet.')">Copy rows</button>
+        </div>
+      }
+      @if (chart() && r.success && r.rows.length) { <app-result-chart [result]="r" /> } @else { <app-result-table [result]="r" /> }
     } @else {
       <div class="empty"><h3>Your rows will appear here</h3><p>Press Run, or Ctrl and Enter in the editor. Preview a suggestion to see the rows before and after.</p></div>
     }`,
@@ -112,6 +122,13 @@ export class ComparisonPanelComponent {
 export class ResultsPanelComponent {
   protected ws = inject(Workspace);
   private el = inject<ElementRef<HTMLElement>>(ElementRef);
+  protected chart = signal(false);
+  protected cells = toCells;
+  /** Starts with a byte order mark, so that Excel reads names in any language. */
+  protected csv(r: Result) {
+    download(new Blob(['\ufeff' + toCsv(r)], { type: 'text/csv;charset=utf-8' }), 'intelliquery-results.csv');
+    if (r.truncated) this.ws.say(`The file holds the ${r.row_count} rows shown, not every row of your query.`);
+  }
 
   constructor() {
     // On small screens the results sit below the fold, so bring them into view when asked for.

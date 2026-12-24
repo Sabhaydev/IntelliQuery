@@ -1,0 +1,7 @@
+student_id,student_name,class_name,city,admission_date
+1,Aarav,Class A,Mumbai,2025-04-01
+2,Diya,Class A,Pune,2025-04-01
+3,Ishaan,Class B,Mumbai,2025-04-03
+4,Saanvi,Class B,Delhi,2025-04-02
+5,Vihaan,Class C,Pune,2025-04-05
+6,Zoya,Class C,,2025-06-15

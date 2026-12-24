@@ -1,11 +1,12 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from . import ai
+from . import ai, own_data
 from .analyzer import analyze, check
 from .builder import BuildError, build, format_sql
 from .catalogue import CARDS, get_card
 from .challenges import CHALLENGES, Challenge, CheckResponse, mark
 from .config import get_settings
+from .csv_table import BadFile, read_csv
 from .datasets import DATASETS
 from .executor import execute
 from .explain import breakdown, summary
@@ -13,10 +14,10 @@ from .intent import read_goal
 from .models import (
     AnalyzeResponse, BuildRequest, CheckRequest, ClauseCard, ColumnInfo, DatasetKey, ExecuteResponse, ExplainResponse,
     GenerateRequest, GenerateResponse, HealthResponse, QueryRequest, SqlResponse,
-    SuggestResponse, TableInfo,
+    ConnectionState, OwnData, SuggestResponse, TableInfo, Uploaded,
 )
 from .parser import issue, parse
-from .schema_meta import get_schema
+from .schema_meta import forget, get_schema
 from .suggestions import suggest
 from .validator import check_policy
 from sqlglot import exp
@@ -175,7 +176,57 @@ def check_challenge(req: CheckRequest) -> CheckResponse:
 
 @router.get("/datasets")
 def datasets() -> list[dict]:
-    return [d.model_dump(include={"key", "title", "note", "starter", "placeholder", "examples"}) for d in DATASETS.values()]
+    found = list(DATASETS.values())
+    for key in ("mine", "connected"):
+        try:
+            found.append(get_schema(key).dataset)
+        except (own_data.NoOwnData, own_data.ConnectionProblem):
+            continue  # /data says why
+    return [d.model_dump(include={"key", "title", "note", "starter", "placeholder", "examples"}) for d in found]
+
+
+# ---------------------------------------------------------------- the user's own tables
+@router.get("/data")
+def own() -> OwnData:
+    try:
+        tables = own_data.describe(get_schema("mine"))
+    except own_data.NoOwnData:
+        tables = []
+    try:
+        title = get_schema("connected").dataset.title
+        state = ConnectionState(configured=True, ok=True, title=title, left_out=own_data.connected_tables()[1])
+    except own_data.NoOwnData:
+        state = ConnectionState(configured=False)
+    except own_data.ConnectionProblem as e:
+        state = ConnectionState(configured=True, message=str(e))
+    return OwnData(tables=tables, connection=state)
+
+
+async def _csv_body(request: Request) -> bytes:
+    # A web page elsewhere cannot send this type here without the browser asking this server first.
+    if request.headers.get("content-type", "").split(";")[0].strip() != "text/csv":
+        raise HTTPException(415, "Send the file as text/csv.")
+    return await request.body()
+
+
+@router.post("/data/tables", status_code=201)
+def add_table(data: bytes = Depends(_csv_body), name: str = Query(min_length=1, max_length=100), replace: bool = False) -> Uploaded:
+    try:
+        table = read_csv(data, name)
+        if not own_data.save(table, replace):
+            raise HTTPException(409, f"You already have a table called {table.name}.")
+    except BadFile as e:
+        raise HTTPException(422, str(e)) from e
+    forget("mine")
+    made = next(t for t in own_data.describe(get_schema("mine")) if t.name == table.name)
+    return Uploaded(table=made, notes=table.notes)
+
+
+@router.delete("/data/tables/{name}", status_code=204)
+def remove_table(name: str) -> None:
+    if not own_data.remove(name):
+        raise HTTPException(404, f"You have no table called “{name}”.")
+    forget("mine")
 
 
 @router.get("/schema/tables")

@@ -1,7 +1,11 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom, Observable, timeout } from 'rxjs';
-import { Analysis, Challenge, ClauseCard, Dataset, Draft, Explanation, Health, QuerySpec, Result, SqlReply, TableInfo, Verdict } from '../models';
+import { Analysis, Challenge, ClauseCard, Dataset, Draft, Explanation, Health, OwnData, QuerySpec, Result, SqlReply, TableInfo, Uploaded, Verdict } from '../models';
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
 
 /** Typed calls to the FastAPI backend. Failures become an Error with a readable message. */
 @Injectable({ providedIn: 'root' })
@@ -16,6 +20,10 @@ export class SqlApi {
   challenges = () => this.run(this.http.get<Challenge[]>('/api/challenges', { params: { schema: this.schema } }));
   answer = (id: string) => this.run(this.http.get<SqlReply>(`/api/challenges/${id}/answer`));
   check = (challenge: string, query: string) => this.run(this.http.post<Verdict>('/api/challenges/check', { challenge, query }));
+  ownData = () => this.run(this.http.get<OwnData>('/api/data'));
+  addTable = (file: Blob, name: string, replace: boolean) => this.run(this.http.post<Uploaded>('/api/data/tables', file,
+    { params: { name, replace }, headers: { 'Content-Type': 'text/csv' } }), 60_000);
+  removeTable = (name: string) => this.run(this.http.delete<void>(`/api/data/tables/${encodeURIComponent(name)}`));
   clauses = () => this.run(this.http.get<ClauseCard[]>('/api/clauses'));
   analyze = (query: string, goal: string) => this.post<Analysis>('analyze', { query, user_goal: goal || null });
   explain = (query: string) => this.post<Explanation>('explain', { query });
@@ -34,8 +42,8 @@ export class SqlApi {
       return await firstValueFrom(request.pipe(timeout(wait)));
     } catch (e) {
       const detail = e instanceof HttpErrorResponse ? e.error?.detail : null;
-      throw new Error(typeof detail === 'string' ? detail
-        : 'The IntelliQuery server is not answering. Check that it is running, then try again.');
+      throw new ApiError(typeof detail === 'string' ? detail
+        : 'The IntelliQuery server is not answering. Check that it is running, then try again.', e instanceof HttpErrorResponse ? e.status : 0);
     }
   }
 }

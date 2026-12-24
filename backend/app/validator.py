@@ -32,24 +32,24 @@ def check_policy(p: Parsed, schema: Schema) -> list[Issue]:
     if tree is None or not isinstance(tree, exp.Query):
         kind = type(tree).__name__.upper() if tree is not None else "empty"
         deny("not_select", f"Only SELECT queries can run here. This is {kind}.",
-             "The sample database is read-only.")
+             "This database is read-only.")
         return out
     nodes = list(tree.walk())
     if len(nodes) > MAX_NODES:
-        deny("too_complex", "This query is too large for the sample database.", "Try a shorter one.")
+        deny("too_complex", "This query is too large for this app.", "Try a shorter one.")
         return out
     ctes = {c.alias.lower() for c in tree.find_all(exp.CTE)}
     for n in nodes:
         if isinstance(n, FORBIDDEN):
-            deny("not_allowed", f"{type(n).__name__.upper()} is not allowed in the sample database.",
+            deny("not_allowed", f"{type(n).__name__.upper()} is not allowed in this app.",
                  "Only reading data is permitted.")
         elif isinstance(n, exp.With) and n.args.get("recursive"):
-            deny("not_allowed", "Recursive queries are not allowed in the sample database.")
+            deny("not_allowed", "Recursive queries are not allowed in this app.")
         elif isinstance(n, exp.Table):
             name = ident(n.this)
             outside = (n.db and n.db.lower() != schema.dataset.pg_schema) or n.catalog
             if outside or not isinstance(n.this, exp.Identifier) or name not in schema.tables and name not in ctes:
-                deny("table_not_allowed", f"“{n.sql(dialect='postgres')}” is not one of the sample tables.",
+                deny("table_not_allowed", f"“{n.sql(dialect='postgres')}” is not one of these tables.",
                      f"Available tables: {', '.join(schema.tables)}.")
         elif isinstance(n, exp.Func) and not isinstance(n, ALLOWED_FUNCTIONS):
             name = n.name if isinstance(n, exp.Anonymous) else n.sql_name()

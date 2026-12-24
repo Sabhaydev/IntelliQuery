@@ -42,18 +42,24 @@ export interface ColumnInfo {
 }
 export interface TableInfo { name: string; columns: ColumnInfo[]; }
 export interface Dataset { key: string; title: string; note: string; starter: string; placeholder: string; examples: string[]; }
-export interface Challenge { id: string; title: string; practises: string; task: string; hints: string[]; ordered: boolean; }
+export interface OwnTable { name: string; row_count: number; columns: ColumnInfo[]; }
+export interface OwnData {
+  tables: OwnTable[];
+  connection: { configured: boolean; ok: boolean; title: string | null; message: string | null; left_out: string[] };
+}
+export interface Uploaded { table: OwnTable; notes: string[]; }
+export interface Challenge { id: string; title: string; practises: string; level: 'Easy' | 'Medium' | 'Hard'; task: string; hints: string[]; ordered: boolean; }
 export interface Verdict { passed: boolean; message: string; result: Result; }
 export interface Health { status: 'ok' | 'database_unavailable'; ai_available: boolean; ai_model: string | null; }
 
 export type AggregateName = 'COUNT' | 'SUM' | 'AVG' | 'MIN' | 'MAX';
-export interface AggregateSpec { function: AggregateName; table: string; column: string | null; }
+export interface AggregateSpec { function: AggregateName; table: string; column: string | null; distinct?: boolean; }
 export interface QuerySpec {
   from_table?: string; distinct?: boolean; columns?: ColumnRef[]; aggregates?: AggregateSpec[];
   joins?: { table: string; type: string }[];
   filters?: (ColumnRef & { operator: string; value?: string; values?: string[] })[];
   group_by?: ColumnRef[]; having?: { aggregate: AggregateSpec; operator: string; value: number }[];
   order_by?: { column?: ColumnRef; aggregate?: AggregateSpec; direction: 'ASC' | 'DESC' }[];
-  limit?: number;
+  limit?: number; show_order?: number[];
 }
 export interface Comparison { title: string; revised: string; before: Result | null; after: Result; }
