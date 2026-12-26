@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 warnings.filterwarnings("ignore", message='Field name "construct"')
 
 Dialect = Literal["postgres"]
-DatasetKey = Literal["sample", "shop"]
+DatasetKey = Literal["sample", "shop", "mine", "connected"]
 AggregateName = Literal["COUNT", "SUM", "AVG", "MIN", "MAX"]
 Operator = Literal[
     "=", "!=", ">", ">=", "<", "<=", "IN", "NOT IN", "BETWEEN",
@@ -89,6 +89,8 @@ class QuerySpec(BaseModel):
     distinct: bool = False
     columns: list[ColumnRef] = Field(default_factory=list, max_length=30)
     aggregates: list[AggregateSpec] = Field(default_factory=list, max_length=10)
+    # the order to show them in: positions in columns followed by aggregates
+    show_order: list[int] = Field(default_factory=list, max_length=40)
     joins: list[JoinSpec] = Field(default_factory=list, max_length=6)
     filters: list[FilterSpec] = Field(default_factory=list, max_length=20)
     filter_connector: Literal["AND", "OR"] = "AND"
@@ -285,3 +287,28 @@ class HealthResponse(BaseModel):
     status: Literal["ok", "database_unavailable"]
     ai_available: bool
     ai_model: str | None = None
+
+
+# ---------- the user's own tables
+class OwnTable(BaseModel):
+    name: str
+    row_count: int
+    columns: list[ColumnInfo]
+
+
+class ConnectionState(BaseModel):
+    configured: bool
+    ok: bool = False
+    title: str | None = None
+    message: str | None = None
+    left_out: list[str] = Field(default_factory=list)
+
+
+class OwnData(BaseModel):
+    tables: list[OwnTable]
+    connection: ConnectionState
+
+
+class Uploaded(BaseModel):
+    table: OwnTable
+    notes: list[str]

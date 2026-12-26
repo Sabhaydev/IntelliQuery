@@ -1,7 +1,8 @@
 <header class="top">
   <h1><svg viewBox="0 0 24 24" aria-hidden="true"><path class="l1" d="M3 6h10"/><path class="l2" d="M3 12h18"/><path class="l3" d="M3 18h7"/></svg>IntelliQuery</h1>
   <label class="schema">Database <select id="schema" [value]="ws.datasetKey()" (change)="switchTo($any($event.target).value)">
-    @for (d of ws.datasets(); track d.key) { <option [value]="d.key">{{ d.title }}</option> }</select></label>
+    @for (d of ws.datasets(); track d.key) { <option [value]="d.key" [selected]="d.key === ws.datasetKey()">{{ d.title }}</option> }</select></label>
+  <button class="btn small" (click)="ws.addData()">Add your data</button>
   <nav aria-label="Query actions">
     <button class="btn plain" (click)="reset()">Reset</button>
     <button class="btn plain" (click)="ws.format()">Format</button>
@@ -9,6 +10,7 @@
     <button class="btn run" (click)="ws.run()" [disabled]="ws.running()" title="Ctrl + Enter">{{ ws.running() ? 'Running…' : 'Run' }}</button>
     <button class="btn plain icon" (click)="toggleTheme()" [attr.aria-label]="dark() ? 'Use light colours' : 'Use dark colours'">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path class="half" d="M12 3.5a8.5 8.5 0 0 1 0 17z"/></svg></button>
+    <button class="btn plain icon" (click)="help().open()" aria-label="Help and keyboard shortcuts"><b aria-hidden="true">?</b></button>
   </nav>
 </header>
 
@@ -31,7 +33,9 @@
   }
 </form>
 
-<main>
+<app-live-table [open]="live()" (toggle)="setLive(!live())" />
+
+<main [class.even]="ws.tab() === 'build'">
   <section class="left" aria-label="SQL editor">
     <app-sql-editor />
     <div class="feedback" aria-live="polite">
@@ -58,6 +62,7 @@
         @case ('build') { <app-query-builder /> }
         @case ('practice') { <app-practice /> }
         @case ('tables') { <app-schema-explorer /> }
+        @case ('history') { <app-history /> }
       }
     </div>
   </aside>
@@ -65,6 +70,8 @@
 
 <div class="sizer" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize results" [attr.aria-valuenow]="height()" (pointerdown)="drag($event)" (keydown)="nudge($event)"></div>
 <section class="results" aria-label="Results"><app-results-panel /></section>
+
+<app-help />
 
 @if (ws.notice(); as text) {
   <div class="toast" role="status">{{ text }} @if (text.includes('now in your query')) { <button (click)="ws.undo(); ws.notice.set(null)">Undo</button> }</div>

@@ -44,6 +44,8 @@ if (!ready.rows[0].t || process.argv.includes('--reset')) {
     console.log(`applied ${f}`);
   }
 }
+// Uploaded tables are kept, even with --reset.
+await db.query(readFileSync(join(root, 'database', '05_my_data.sql'), 'utf8'));
 await db.end();
 console.log(`IntelliQuery database ready on 127.0.0.1:${port}  (Ctrl+C to stop)`);
 

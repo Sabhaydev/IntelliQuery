@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { AggregateName, ColumnInfo, QuerySpec } from '../models';
 import { SqlApi } from '../services/sql-api';
 import { Workspace } from '../services/workspace';
+import { DragBuilderComponent } from './drag-builder.component';
 import { SqlCodeComponent } from './sql-code.component';
 
 type Mode = 'filter' | 'column' | 'sort' | 'group' | 'join' | 'limit';
@@ -14,9 +15,13 @@ const TEXT_OPS = [['=', 'is exactly'], ['!=', 'is not'], ['LIKE', 'contains'], [
 
 @Component({
   selector: 'app-query-builder',
-  imports: [FormsModule, SqlCodeComponent],
+  imports: [DragBuilderComponent, FormsModule, SqlCodeComponent],
   template: `
     <h2 class="group-title">Build without typing SQL</h2>
+    <div class="row" role="group" aria-label="Way to build">
+      <button class="btn small toggle" [attr.aria-pressed]="dragging()" (click)="dragging.set(true)">Drag and drop</button>
+      <button class="btn small toggle" [attr.aria-pressed]="!dragging()" (click)="dragging.set(false)">Change my query step by step</button></div>
+    @if (dragging()) { <app-drag-builder /> } @else {
     <fieldset class="modes"><legend>What do you want to do?</legend>
       @for (m of modes; track m.key) {
         <label class="mode chip-{{ m.family }}" [class.on]="mode() === m.key">
@@ -77,6 +82,7 @@ const TEXT_OPS = [['=', 'is exactly'], ['!=', 'is not'], ['LIKE', 'contains'], [
           <button class="btn plain" (click)="clear()">Dismiss</button>
         </footer>
       </article>
+    }
     }`,
 })
 export class QueryBuilderComponent {
@@ -87,6 +93,7 @@ export class QueryBuilderComponent {
     { key: 'sort', label: 'Sort', family: 'sort' }, { key: 'group', label: 'Summarise', family: 'group' },
     { key: 'join', label: 'Connect a table', family: 'source' }, { key: 'limit', label: 'Limit rows', family: 'sort' },
   ];
+  protected dragging = signal(true);
   protected mode = signal<Mode>('filter');
   protected busy = signal(false);
   protected built = signal<string | null>(null);
@@ -117,11 +124,12 @@ export class QueryBuilderComponent {
 
   constructor() {
     effect(() => { // sensible starting choices whenever another database is picked
-      const second = this.ws.tables()[1];
+      const second = this.ws.tables()[1] ?? this.ws.tables()[0];
       if (!second) return;
       this.clear();
-      this.column = this.numbers()[0].key;
-      this.groupBy = `${second.name}.${second.columns.find((c) => c.kind === 'text')!.name}`;
+      this.column = (this.numbers()[0] ?? this.choices()[0]).key;
+      this.groupBy = `${second.name}.${(second.columns.find((c) => c.kind === 'text') ?? second.columns[0]).name}`;
+      if (!this.numbers().length) this.fn = 'COUNT';
       this.joinTable = second.name;
     });
   }
@@ -138,7 +146,7 @@ export class QueryBuilderComponent {
   protected clear() { this.built.set(null); this.problem.set(null); }
 
   /** What a plain COUNT counts: the table that links to the others, such as employees or orders. */
-  private counted = () => this.ws.tables().find((t) => t.columns.some((c) => c.references))!.name;
+  private counted = () => this.ws.tables().find((t) => t.columns.some((c) => c.references))?.name ?? this.ws.tables()[0].name;
   private pick = (key: string) => this.choices().find((c) => c.key === key);
   private ref(key: string) { const [table, column] = key.split('.'); return { table, column }; }
 
@@ -162,7 +170,8 @@ export class QueryBuilderComponent {
       case 'limit': return this.limit >= 1 ? { limit: Math.floor(this.limit) } : 'Enter how many rows to show.';
       case 'group': {
         const by = this.ref(this.groupBy);
-        const target = this.numbers().some((c) => c.key === this.column) ? ref : this.ref(this.numbers()[0].key);
+        if (this.fn !== 'COUNT' && !this.numbers().length) return 'These tables have no number column to calculate with. Choose “number of rows”.';
+        const target = this.numbers().some((c) => c.key === this.column) ? ref : this.ref((this.numbers()[0] ?? this.choices()[0]).key);
         const aggregate = this.fn === 'COUNT' ? { function: this.fn, table: this.counted(), column: null } : { function: this.fn, ...target };
         if (this.useHaving && this.havingValue === null) return 'Enter the number that groups are compared with.';
         return { aggregates: [aggregate], group_by: [by],

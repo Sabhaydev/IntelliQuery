@@ -42,6 +42,7 @@ def test_wrong_answers_say_what_is_wrong(id, sql, word):
 def test_answers_are_only_sent_when_asked_for(client):
     listed = client.get("/api/challenges", params={"schema": "shop"}).json()
     assert len(listed) == 6 and all("answer" not in c for c in listed)
+    assert [c["level"] for c in listed] == ["Easy", "Easy", "Medium", "Medium", "Hard", "Hard"]
     assert client.get("/api/challenges/sh-1/answer").json()["sql"].startswith("SELECT")
     assert client.get("/api/challenges/nope/answer").status_code == 404
     r = client.post("/api/challenges/check", json={"challenge": "sh-1", "query": CHALLENGES["sh-1"].answer}).json()

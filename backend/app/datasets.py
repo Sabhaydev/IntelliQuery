@@ -13,6 +13,7 @@ class Dataset(BaseModel):
     placeholder: str
     examples: list[str]
     # used by the server only
+    source: str = "app"  # which connection holds it, see db.get_engine
     pg_schema: str
     tables: list[str]  # the first one is what people mean when they name no table
     try_filter: str  # goals that work, shown when a question could not be read

@@ -136,3 +136,11 @@ def test_ai_drafts_go_through_the_same_checks(post, monkeypatch):
 def test_ai_prompt_has_no_row_data(schema):
     sent = ai.describe(schema)
     assert "employees(" in sent and "Rahul" not in sent and "55000" not in sent
+
+
+def test_builder_shows_columns_in_the_order_asked_for(post, rows):
+    spec = {"columns": [col(D, "department_name")], "aggregates": [{"function": "AVG", "table": E, "column": "salary"}],
+            "order_by": [{"column": col(D, "department_name"), "direction": "ASC"}], "limit": 1}
+    assert rows(post("build", spec={**spec, "show_order": [1, 0]})["sql"]) == [[37500, "Finance"]]
+    for ignored in ([], [0], [0, 0], [5, 1], [-1, 0]):
+        assert rows(post("build", spec={**spec, "show_order": ignored})["sql"]) == [["Finance", 37500]]

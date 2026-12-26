@@ -1,8 +1,10 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Analysis, Challenge, ClauseCard, Comparison, Construct, Dataset, Draft, Explanation, Health, Issue, Result, Suggestion, TableInfo, Verdict } from '../models';
+import { History, readLink } from './history';
+import { Progress } from './progress';
 import { SqlApi } from './sql-api';
 
-export type Tab = 'suggest' | 'query' | 'build' | 'practice' | 'tables';
+export type Tab = 'suggest' | 'query' | 'build' | 'practice' | 'tables' | 'history';
 const STARTER = 'SELECT employee_name\nFROM employees;';
 
 function savedProgress(): string[] {
@@ -16,6 +18,8 @@ function savedProgress(): string[] {
 @Injectable({ providedIn: 'root' })
 export class Workspace {
   private api = inject(SqlApi);
+  private progress = inject(Progress);
+  private history = inject(History);
 
   readonly query = signal(STARTER);
   readonly goal = signal('');
@@ -34,6 +38,8 @@ export class Workspace {
   readonly datasets = signal<Dataset[]>([]);
   readonly datasetKey = signal('sample');
   readonly dataset = computed(() => this.datasets().find((d) => d.key === this.datasetKey()));
+  /** The Tables tab shows the form for adding your own data. */
+  readonly addingData = signal(false);
   readonly challenges = signal<Challenge[]>([]);
   readonly challenge = signal<Challenge | null>(null);
   readonly verdict = signal<Verdict | null>(null);
@@ -42,6 +48,8 @@ export class Workspace {
   readonly health = signal<Health | null>(null);
   readonly offline = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
+  /** Where the text cursor is in the query, counting a line break as one character. */
+  readonly cursor = signal(0);
   readonly focus = signal<Construct | null>(null);
   readonly aiDraft = signal<Draft | null>(null);
   readonly aiBusy = signal(false);
@@ -75,10 +83,37 @@ export class Workspace {
       this.tables.set(tables);
       this.cards.set(cards);
       this.offline.set(null);
-      await this.analyze();
+      if (!await this.openLink()) await this.analyze();
     } catch (e) {
       this.offline.set((e as Error).message);
     }
+  }
+
+  /** Puts the query of a shared link in the editor. It is never run by itself. */
+  async openLink(): Promise<boolean> {
+    const link = readLink(location.hash);
+    if (!link) return false;
+    history.replaceState(null, '', location.pathname + location.search);
+    if (link === 'damaged') { this.say('This link is incomplete. Ask for it again.'); return false; }
+    return this.load(link.sql, link.db);
+  }
+
+  /** Puts a saved or shared query in the editor, in the database it was written for. */
+  async load(sql: string, db: string): Promise<boolean> {
+    if (!this.datasets().some((d) => d.key === db)) {
+      this.say('This query is for tables that are not here. Add them with “Add your data” first.');
+      return false;
+    }
+    await this.switchTo(db);
+    this.replaceText(sql);
+    this.comparison.set(null);
+    this.say('The saved query is now in your query.');
+    await this.analyze();
+    return true;
+  }
+
+  async copy(text: string, done: string) {
+    try { await navigator.clipboard.writeText(text); this.say(done); } catch { this.say('Your browser did not allow copying.'); }
   }
 
   async switchTo(key: string) {
@@ -98,6 +133,26 @@ export class Workspace {
     } catch (e) {
       this.offline.set((e as Error).message);
     }
+    await this.analyze();
+  }
+
+  addData() {
+    this.addingData.set(true);
+    this.tab.set('tables');
+  }
+
+  /** Your own tables were added, replaced or removed. */
+  async tablesChanged() {
+    this.datasets.set(await this.api.datasets());
+    if (this.datasetKey() !== 'mine') return;
+    if (!this.dataset()) { // the last one was removed
+      this.kept.delete('mine');
+      await this.switchTo('sample');
+      this.kept.delete('mine');
+      return;
+    }
+    this.clear();
+    this.tables.set(await this.api.tables());
     await this.analyze();
   }
 
@@ -161,7 +216,10 @@ export class Workspace {
     this.running.set(true);
     this.comparison.set(null);
     try {
-      this.result.set(await this.api.execute(sql));
+      const db = this.datasetKey(), r = await this.api.execute(sql);
+      if (r.success) this.history.add(sql, db, r.truncated ? null : r.row_count);
+      if (db !== this.datasetKey()) return; // switched meanwhile
+      this.result.set(r);
       this.resultFor.set(sql);
       this.offline.set(null);
     } catch (e) {
@@ -186,13 +244,16 @@ export class Workspace {
       const v = await this.api.check(c.id, sql);
       if (c !== this.challenge()) return;
       this.verdict.set(v);
+      if (v.result.success) this.history.add(sql, this.datasetKey(), v.result.truncated ? null : v.result.row_count);
       this.result.set(v.result);
       this.resultFor.set(sql);
       this.offline.set(null);
       if (v.passed) {
         this.solved.update((s) => new Set(s).add(c.id));
         try { localStorage.setItem('iq-solved', JSON.stringify([...this.solved()])); } catch { /* not remembered */ }
-      }
+        const won = this.progress.right(c, this.datasetKey(), this.challenges().every((x) => this.solved().has(x.id)));
+        if (won.length) this.say(`New badge${won.length > 1 ? 's' : ''}: ${won.map((b) => b.name).join(', ')}.`);
+      } else this.progress.wrong(c.id, sql);
     } catch (e) {
       this.offline.set((e as Error).message);
     } finally {
