@@ -32,6 +32,11 @@ export interface Result {
   success: boolean; columns: string[]; rows: Cell[][]; row_count: number; truncated: boolean;
   elapsed_ms: number | null; errors: Issue[];
 }
+export interface Step {
+  name: string; family: string; start: number; end: number; note: string | null; problem: string | null;
+  columns: string[]; rows: Cell[][]; keep: boolean[] | null; row_count: number; more: boolean;
+}
+export interface Steps { steps: Step[]; message: string | null; }
 export interface SqlReply { success: boolean; sql: string | null; errors: Issue[]; }
 export interface Draft extends SqlReply {
   source: 'rules' | 'ai'; explanation: string | null; assumptions: string[]; needs_clarification: boolean; question: string | null;

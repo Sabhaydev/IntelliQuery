@@ -24,6 +24,7 @@ Open http://localhost:8000. `npm install` and `npm run setup` are only needed on
 |---|---|
 | Goal box | Ask in plain English. If something is unclear or not in the data, it asks you instead of guessing. |
 | Editor | Monaco editor with autocomplete, live checks and one colour for each family of clauses. |
+| Live table | A panel on the left that follows your typing and shows the table after each clause. Rows that a filter drops are crossed out. |
 | Suggestions | Why it fits, when to use it, the exact SQL and the expected effect, with Preview, Add, Use and run, and Dismiss. |
 | Your query | A plain-English summary, plus every detected clause explained. |
 | Build | Drag columns into boxes and watch the SQL appear in the editor, or change your query one step at a time. On a phone, tap a column and then a box. |
@@ -46,6 +47,7 @@ A short tour starts on your first visit. Press `?` to see it again, or to list t
 | `Ctrl` + `Enter` | Run the query |
 | `/` | Go to the question box |
 | `Alt` + `1` to `6` | Open a tab |
+| `Alt` + `L` | Show or hide the live table |
 | `Alt` + `T` | Switch between light and dark |
 | `?` | Help and shortcuts |
 
@@ -123,6 +125,7 @@ backend/app/
   suggestions.py   goal + query + schema to ranked suggestions and fixes
   catalogue.py     learning cards for 25 constructs
   explain.py, english.py   summaries and clause explanations
+  steps.py         the table after each clause, for the live table
   builder.py       structured query to SQL, or changes to an existing query
   validator.py     execution policy (allow-lists on the syntax tree)
   executor.py      read-only, time-limited, row-limited execution
@@ -140,7 +143,7 @@ Interactive documentation: http://localhost:8000/docs
 
 | Method | Path |
 |---|---|
-| POST | `/api/sql/analyze`, `/explain`, `/suggest`, `/build`, `/execute`, `/format`, `/generate` |
+| POST | `/api/sql/analyze`, `/explain`, `/suggest`, `/build`, `/execute`, `/steps`, `/format`, `/generate` |
 | POST | `/api/challenges/check` |
 | GET, POST, DELETE | `/api/data`, `/api/data/tables?name=…` (body: `text/csv`), `/api/data/tables/{name}` |
 | GET | `/api/datasets`, `/api/challenges`, `/api/challenges/{id}/answer` |
@@ -197,6 +200,7 @@ declined, a fallback model chosen by the API may answer instead.
 - The Practice tab is for the sample databases. Progress is kept in your browser, so it does not follow you to another one.
 - History and favourites are also kept in your browser. They hold the SQL, never the rows.
 - A shared link points at the address you use. A link made at `localhost` only works on a computer that is running IntelliQuery, and one for your own tables needs the same tables there.
+- The live table runs read-only queries while you type, under the same rules and limits as Run. For your own PostgreSQL database it asks first. Queries with `WITH` or `UNION` are not shown step by step.
 - Exports and charts use the rows shown, so a long result is cut at the row limit.
 - Questions about months or dates are not understood yet, and totals cannot be compared between groups.
 - Challenges compare rows on the sample data, so a query that is right only by luck also passes.

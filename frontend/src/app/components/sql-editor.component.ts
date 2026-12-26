@@ -86,6 +86,8 @@ export class SqlEditorComponent implements AfterViewInit, OnDestroy {
         this.colours = editor.createDecorationsCollection();
         this.spot = editor.createDecorationsCollection();
         this.cleanup.push(
+          editor.onDidChangeCursorPosition((e) => this.zone.run(() => this.ws.cursor.set(editor.getModel()!
+            .getValueInRange(new m.Range(1, 1, e.position.lineNumber, e.position.column), m.editor.EndOfLinePreference.LF).length))),
           editor.onDidChangeModelContent(() => this.zone.run(() => this.ws.edited(editor.getValue()))),
           m.languages.registerCompletionItemProvider('pgsql', this.completions(m)),
         );

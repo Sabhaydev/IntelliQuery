@@ -48,6 +48,8 @@ export class Workspace {
   readonly health = signal<Health | null>(null);
   readonly offline = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
+  /** Where the text cursor is in the query, counting a line break as one character. */
+  readonly cursor = signal(0);
   readonly focus = signal<Construct | null>(null);
   readonly aiDraft = signal<Draft | null>(null);
   readonly aiBusy = signal(false);

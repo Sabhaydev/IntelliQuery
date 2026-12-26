@@ -33,6 +33,8 @@
   }
 </form>
 
+<app-live-table [open]="live()" (toggle)="setLive(!live())" />
+
 <main [class.even]="ws.tab() === 'build'">
   <section class="left" aria-label="SQL editor">
     <app-sql-editor />

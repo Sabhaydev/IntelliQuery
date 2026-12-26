@@ -5,6 +5,7 @@ const STEPS = [
   { at: '#goal', title: 'Ask in plain English', text: 'Type what you want to find out, or pick an example below the box. IntelliQuery suggests the SQL and explains it.' },
   { at: '.schema', title: 'Choose your data', text: 'Switch between the sample databases here. “Add your data” next to it brings in your own tables.' },
   { at: '.left', title: 'This is your query', text: 'Write or change SQL here. Mistakes are explained below it, and Ctrl + Z always takes a change back.' },
+  { at: 'app-live-table', title: 'Watch the table change', text: 'As you type each part of a query, this shows what it does to the rows. Hide it or bring it back whenever you like.' },
   { at: '.tabs', title: 'Learn and build', text: 'See suggestions, get your query explained, build one by dragging columns, practise, or explore how the tables link.' },
   { at: '.btn.run', title: 'Run it', text: 'Your rows appear at the bottom of the page. Queries can only read data, so you cannot break anything.' },
 ];
@@ -46,7 +47,7 @@ export class HelpComponent {
   protected spot = signal({ x: 0, y: 0, w: 0, h: 0, cx: 0, cy: 0 });
   protected shortcuts = [
     ['Ctrl Enter', 'Run the query'], ['/', 'Go to the question box'], ['Alt 1–6', 'Open a tab, from Suggestions to History'],
-    ['Alt T', 'Switch between light and dark'], ['Ctrl Space', 'Show suggestions while typing SQL'], ['Ctrl Z', 'Undo a change in the editor'], ['?', 'Open this list'],
+    ['Alt L', 'Show or hide the live table'], ['Alt T', 'Switch between light and dark'], ['Ctrl Space', 'Show suggestions while typing SQL'], ['Ctrl Z', 'Undo a change in the editor'], ['?', 'Open this list'],
   ];
 
   constructor() {

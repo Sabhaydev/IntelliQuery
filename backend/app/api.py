@@ -18,6 +18,7 @@ from .models import (
 )
 from .parser import issue, parse
 from .schema_meta import forget, get_schema
+from .steps import StepsResponse, steps
 from .suggestions import suggest
 from .validator import check_policy
 from sqlglot import exp
@@ -101,6 +102,12 @@ def format_query(req: QueryRequest) -> SqlResponse:
 @router.post("/sql/execute")
 def execute_sql(req: QueryRequest) -> ExecuteResponse:
     return execute(req.query, get_schema(req.schema_name))
+
+
+@router.post("/sql/steps")
+def sql_steps(req: QueryRequest) -> StepsResponse:
+    """The table after each clause, for the live panel."""
+    return steps(req.query, get_schema(req.schema_name))
 
 
 @router.post("/sql/generate")

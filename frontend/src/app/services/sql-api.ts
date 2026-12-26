@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom, Observable, timeout } from 'rxjs';
-import { Analysis, Challenge, ClauseCard, Dataset, Draft, Explanation, Health, OwnData, QuerySpec, Result, SqlReply, TableInfo, Uploaded, Verdict } from '../models';
+import { Analysis, Challenge, ClauseCard, Dataset, Draft, Explanation, Health, OwnData, QuerySpec, Result, SqlReply, Steps, TableInfo, Uploaded, Verdict } from '../models';
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -28,6 +28,7 @@ export class SqlApi {
   analyze = (query: string, goal: string) => this.post<Analysis>('analyze', { query, user_goal: goal || null });
   explain = (query: string) => this.post<Explanation>('explain', { query });
   execute = (query: string) => this.post<Result>('execute', { query });
+  steps = (query: string) => this.post<Steps>('steps', { query });
   format = (query: string) => this.post<SqlReply>('format', { query });
   build = (spec: QuerySpec, base: string | null) => this.post<SqlReply>('build', { spec, base_query: base });
   draftWithAi = (goal: string) =>
